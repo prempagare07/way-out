@@ -12,6 +12,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from api.core.util import out as to_wire
 from api.core.util import utcnow
 
 log = logging.getLogger(__name__)
@@ -72,8 +73,7 @@ def events_for_change(coll: str, change: dict[str, Any], hub_: LiveHub = hub) ->
     doc = change.get("fullDocument")
     if doc is None or change.get("operationType") not in ("insert", "update", "replace"):
         return []
-    if "_id" in doc:
-        doc = {"id": doc["_id"], **{k: v for k, v in doc.items() if k != "_id"}}
+    doc = to_wire(doc)  # `_id` → `id`, and /live has no sign-in: never broadcast phone numbers
 
     if coll in SIMPLE_EVENTS:
         return [(SIMPLE_EVENTS[coll], doc)]

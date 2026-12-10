@@ -1,13 +1,6 @@
-from typing import Any
-
 from fastapi import HTTPException, status
 
-
-def out(doc: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Mongo `_id` → `id` on the wire."""
-    if doc is None:
-        return None
-    return {"id": doc["_id"], **{k: v for k, v in doc.items() if k != "_id"}}
+from api.core.util import out  # noqa: F401  (routes import it from here)
 
 
 def not_yet(feature: str) -> HTTPException:

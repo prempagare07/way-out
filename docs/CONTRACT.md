@@ -15,7 +15,7 @@ DB name = `wayout_${ENV}` (`dev`, `staging`, `prod`). All geometry is GeoJSON. I
   "address": "1225 N SR 89A, Sedona, AZ",
   "location": { "type": "Point", "coordinates": [-111.73, 34.93] },
   "zoneId": "zone_oak_creek_14",
-  "phone": "+1...",               // E.164; stand-ins use fake numbers
+  "phone": "+1...",               // E.164; stand-ins use fake numbers. Private: never sent on the wire (§2)
   "language": "en",               // en | es
   "simulated": true,              // simulated household vs real phone
   "personaId": "p01",             // simulated homes only: data/personas.json script + truth
@@ -71,7 +71,7 @@ received ──approve──► approved ──driver accepts──► driver_ac
 ```jsonc
 {
   "_id": "vh_...", "kind": "agency_van|paratransit|neighbor",
-  "driverName": "Luis", "phone": "+1...",
+  "driverName": "Luis", "phone": "+1...",   // phone (and phoneKey) private: never sent on the wire (§2)
   "capacity": { "seats": 4, "wheelchair": 1, "stretcher": 0 }, "crew": 2, "lift": true,
   "location": { "type": "Point", "coordinates": [...] }, "heading": 120, "speedMps": 12,
   "status": "idle|offered|on_run|offline",
@@ -123,6 +123,8 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 ## 2. HTTP API (FastAPI, prefix none, JSON)
 
 Auth: dashboard and driver endpoints are open (no sign-in yet). `/agent/*` and webhooks require `Authorization: Bearer $INTERNAL_TOKEN`.
+
+Phone numbers are private: no response or `/live` event includes `phone`, `standInPhone` or `phoneKey` (`PRIVATE_FIELDS`, dropped by `out()` in `api/core/util.py`, which every route uses). Only the token-gated `/persona` views return them.
 
 | Method | Path | Body → Response |
 |---|---|---|
@@ -210,7 +212,7 @@ Made by `uv run --project api python -m api.sim.compare --seeds 50`. Everything 
 
 ## 3. Live events (WebSocket `/live`)
 
-Server pushes `{type, data, at}`. Source: MongoDB change streams.
+Server pushes `{type, data, at}`. Source: MongoDB change streams. Documents are sent without `phone`, `standInPhone` and `phoneKey`.
 
 | type | data |
 |---|---|

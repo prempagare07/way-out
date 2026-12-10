@@ -90,6 +90,8 @@ dropped, so they aren't re-raised.
 
 **S11. The default token is hardcoded a second time** at `api/agent/chat.py:68`, instead of reading `get_settings().internal_token`. Fold it into Prompt 2's "refuse the default token in prod".
 
+**S12. A volunteer with no name is shown as "You (…1234)"** (`api/routes/vehicles.py:212`): the last four digits of their phone, on every open read and `/live`. It looks deliberate (so a visitor can find their car), so it's a product call. A digit-free default would close it.
+
 **Checked and found safe:**
 - The token check uses `hmac.compare_digest` (`api/core/auth.py:12`).
 - No NoSQL injection: params are typed and bodies are Pydantic models with scalar fields.
