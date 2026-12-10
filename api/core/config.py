@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.0.1"
@@ -27,30 +27,24 @@ class Settings(BaseSettings):
 
     mongodb_uri: str = "mongodb://localhost:27017"
 
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    # Live calls: Claude interprets what the resident said when this key is set, else the free rules.
+    # Simulated calls (stand-ins, evals) always use the rules, whatever is set here.
     anthropic_api_key: str = ""
-    # Claude bills per token. The team said no paid models, so Claude is never called unless this is true.
-    allow_paid_models: bool = False
-    claude_fallback_model: str = "claude-sonnet-5-5"
-    claude_judge_model: str = "claude-opus-5-5"
-    # Optional: Claude through Amazon Bedrock. AWS keys come from the standard AWS_* env vars.
-    claude_provider: Literal["anthropic", "bedrock"] = "anthropic"
-    aws_region: str = "us-west-2"
-    bedrock_fallback_model: str = ""  # Bedrock model ID for the Sonnet fallback (from the Bedrock console)
-    bedrock_judge_model: str = ""  # Bedrock model ID for the Opus judge
+    # CLAUDE_FALLBACK_MODEL is the older name; it still works.
+    claude_model: str = Field(
+        "claude-haiku-5-5", validation_alias=AliasChoices("CLAUDE_MODEL", "CLAUDE_FALLBACK_MODEL")
+    )
+    claude_judge_model: str = "claude-opus-5-5"  # evals/run.py --judge claude only (bills; run by hand)
 
     cartesia_api_key: str = ""
     cartesia_agent_id: str = ""
     cartesia_from_number_id: str = ""
-    firms_map_key: str = ""
 
     # Dialer. Cartesia numbers place at most 1 outbound call/s; stand-ins have no such limit.
     dial_rate_per_s: float = 1.0
     standin_rate_per_s: float = 2.0
     standin_concurrency: int = 20
     standin_turn_delay_s: float = 0.6  # pause between stand-in turns, so /calls looks like a call
-    standin_use_models: bool = False  # stand-ins use the free rule interpreter; real calls use Gemini/Claude
     reach_ladder_scale: float = 1.0  # 0.1 = retries after 12 s / 30 s instead of 2 / 5 min (demo)
     public_api_url: str = "http://localhost:8000"
     internal_token: str = "dev-token-change-me"

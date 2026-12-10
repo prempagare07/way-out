@@ -4,14 +4,11 @@ When a household's request is created or its needs change, compare it with the o
 
   1. Location: the two homes must be within 50 m (rule check, always on).
   2. Identity: the same address once normalized ("1225 N State Route 89A" == "1225 north sr 89a"),
-     or, when GEMINI_API_KEY is set, Gemini embeddings of "address + needs" with cosine > 0.9.
+     Two homes 50 m apart with differently written addresses are kept apart; a dispatcher can merge them.
 
 The newer request gets `dupOf = <older request id>` (the solver and the console skip it), and its needs
 are merged into the older one (the larger value of each field), so nobody's need is lost.
 
-Atlas Vector Search: with a few hundred open requests the 50 m filter leaves a handful of candidates,
-so we compare their embeddings in Python. TODO(Atlas): move the comparison to a `$vectorSearch`
-index on `requests.embedding` once the Atlas cluster is up; the logic stays the same.
 """
 
 import logging
@@ -19,19 +16,15 @@ import math
 import re
 from typing import Any
 
-import httpx
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from api import audit
 from api import requests as rq
-from api.core.config import get_settings
 from api.core.util import utcnow
 
 log = logging.getLogger(__name__)
 
 RADIUS_M = 50.0
-EMBED_THRESHOLD = 0.9
-EMBED_MODEL = "gemini-embedding-001"
 
 _WORDS = {
     "north": "n",
@@ -88,29 +81,6 @@ def describe(hh: dict[str, Any], need: dict[str, Any] | None) -> str:
     return " | ".join(p for p in parts if p)
 
 
-async def embed(texts: list[str]) -> list[list[float]] | None:
-    """Gemini embeddings, or None when no key / the call fails (then only the address rule applies)."""
-    key = get_settings().gemini_api_key
-    if not key or not texts:
-        return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{EMBED_MODEL}:batchEmbedContents"
-    body = {"requests": [{"model": f"models/{EMBED_MODEL}", "content": {"parts": [{"text": t}]}} for t in texts]}
-    try:
-        async with httpx.AsyncClient(timeout=5) as http:
-            r = await http.post(url, headers={"x-goog-api-key": key}, json=body)  # header: URLs get logged
-            r.raise_for_status()
-            return [e["values"] for e in r.json()["embeddings"]]
-    except Exception as e:
-        log.warning("gemini embeddings failed (%s); address rule only", type(e).__name__)
-        return None
-
-
-def cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b, strict=False))
-    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
-    return dot / (na * nb) if na and nb else 0.0
-
-
 def merge_need(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     out = dict(a)
     for k in ("seats", "wheelchair", "stretcher", "crew"):
@@ -152,13 +122,6 @@ async def check(db: AsyncIOMotorDatabase, request: dict[str, Any]) -> dict[str, 
         if same_address(hh.get("address", ""), h.get("address", "")):
             match = (r, h, "same address")
             break
-    if match is None:
-        vecs = await embed([describe(hh, request.get("need"))] + [describe(h, r.get("need")) for r, h in near])
-        if vecs:
-            best = max(range(len(near)), key=lambda i: cosine(vecs[0], vecs[i + 1]))
-            score = cosine(vecs[0], vecs[best + 1])
-            if score > EMBED_THRESHOLD:
-                match = (near[best][0], near[best][1], f"embedding {score:.2f}")
     if match is None:
         return None
 

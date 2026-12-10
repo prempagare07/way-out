@@ -115,7 +115,7 @@ async def turn(
     *,
     use_models: bool = True,
 ) -> dict[str, Any]:
-    """One resident turn. `use_models=False` (stand-ins, free evals) skips Gemini/Claude entirely."""
+    """One resident turn. `use_models=False` (stand-ins, free evals) skips Claude entirely."""
     t0 = time.perf_counter()
     hh = await _household(db, household_id)
     call = await db.calls.find_one({"_id": call_id})

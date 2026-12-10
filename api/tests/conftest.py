@@ -11,10 +11,8 @@ os.environ["RUN_WORKERS"] = "false"
 os.environ["INTERNAL_TOKEN"] = "test-token"
 # Tests never call real services, even if a developer's .env has keys (env vars override .env).
 for _k in (
-    "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY",
     "CARTESIA_API_KEY",
-    "FIRMS_MAP_KEY",
 ):
     os.environ[_k] = ""
 
@@ -80,7 +78,6 @@ def fast_dialer(monkeypatch):
     """No paid models, no Cartesia, no rate limits or pauses, and stand-ins always answer."""
     s = get_settings()
     for k, v in {
-        "gemini_api_key": "",
         "anthropic_api_key": "",
         "standin_turn_delay_s": 0.0,
         "standin_rate_per_s": 1e9,

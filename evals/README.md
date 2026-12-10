@@ -18,5 +18,5 @@ honesty on every agent turn (AI-written acks + `mustNotSay` words outside the fi
 
 Output: `evals/results.json`, with full transcripts.
 
-The interpreter used is whatever the env has: rules (no key), Gemini, or Claude. Re-run after adding
-`GEMINI_API_KEY`: the `script` numbers are the ones that change.
+Evals always use the free rule interpreter, never a paid model. Only `--judge claude --allow-paid` bills,
+and only when run by hand.

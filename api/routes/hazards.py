@@ -56,5 +56,5 @@ async def fire_view(
 
 @router.post("/photo")
 async def photo() -> dict:
-    """multipart image + lon/lat → Gemini vision → hazard."""
+    """multipart image + lon/lat → hazard. Not built yet."""
     raise not_yet("photo hazard reports")

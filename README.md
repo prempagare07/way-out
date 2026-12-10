@@ -64,7 +64,7 @@ flowchart LR
   end
   subgraph API[Way Out API · FastAPI]
     T["/agent/turn<br/>state machine + honesty guard"]
-    I[Interpreter<br/>Gemini Flash · Claude fallback]
+    I[Interpreter<br/>Claude Haiku · rule fallback]
     D[Dispatcher<br/>greedy, re-plans on change]
     H[Hazards<br/>closures, shelters, zones]
     W[WebSocket /live]
@@ -99,7 +99,7 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | Layer | Choice |
 |---|---|
 | Voice and phone line | Cartesia Line (Python SDK, managed numbers) — `voice/` |
-| Interpretation | Gemini Flash (JSON schema output), Claude as fallback (Anthropic API or Amazon Bedrock) |
+| Interpretation | Claude Haiku 5.5 (JSON output), the rule parser as fallback |
 | API | Python 3.12, FastAPI, Motor — `api/` |
 | Database | MongoDB Atlas: geo queries, Vector Search (duplicate calls), change streams (`/live`) |
 | Web | Next.js 15, Tailwind 4, Zustand, MapLibre GL + react-map-gl + deck.gl, OpenFreeMap tiles (light/dark) — `web/` |
@@ -195,7 +195,7 @@ All configuration comes from environment variables; see [`.env.example`](.env.ex
 |---|---|
 | `ENV` | `dev` / `staging` / `prod`; picks the database name |
 | `MONGODB_URI` | Atlas or local replica set |
-| `ANTHROPIC_API_KEY`, `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
 | `CARTESIA_API_KEY`, `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | Outbound calls |
 | `VOICE_MOUNT`, `VOICE_KEY`, `PUBLIC_API_URL`, `DEFAULT_HOUSEHOLD_ID` | Phone agent at `/voice/<VOICE_KEY>` |
 | `INTERNAL_TOKEN` | Shared secret between the voice agent and the API |

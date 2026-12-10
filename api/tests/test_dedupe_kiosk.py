@@ -14,7 +14,7 @@ DOWN_THE_ROAD = [-111.7500, 34.9440]  # ~275 m east
 
 @pytest.fixture(autouse=True)
 def no_models(monkeypatch):
-    for k in ("gemini_api_key", "anthropic_api_key", "cartesia_api_key"):
+    for k in ("anthropic_api_key", "cartesia_api_key"):
         monkeypatch.setattr(get_settings(), k, "")
 
 
@@ -67,17 +67,6 @@ async def test_same_address_far_away_is_not_a_duplicate(db):
 async def test_neighbors_are_not_duplicates(db):
     _, r2 = await two_requests(db, addr2="1227 N State Route 89A", loc2=NEXT_DOOR_40M)
     assert await dedupe.check(db, r2) is None
-
-
-async def test_embeddings_catch_a_differently_written_address(db, monkeypatch):
-    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
-
-    async def fake_embed(texts):
-        return [[1.0, 0.0]] + [[0.99, 0.05] for _ in texts[1:]]
-
-    monkeypatch.setattr(dedupe, "embed", fake_embed)
-    r1, r2 = await two_requests(db, addr2="the blue house past Slide Rock, mile 1225", loc2=NEXT_DOOR_40M)
-    assert (await dedupe.check(db, r2))["_id"] == r1["_id"]
 
 
 async def test_duplicate_is_hidden_from_the_open_list(client, db):
