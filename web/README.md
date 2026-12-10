@@ -21,5 +21,5 @@ pnpm lint && pnpm typecheck && pnpm build
   copies the MapLibre worker into `public/` before dev and build.
 - `components/Shell.tsx`: page shell and the `SimBadge`.
 
-Vercel: project root = `web/`. Production branch `main`; `develop` and `staging` get branch deploys.
-Set `NEXT_PUBLIC_API_URL` per environment (`https://api-dev.<domain>`, `https://api-staging.<domain>`, `https://api.<domain>`).
+Vercel: project root = `web/`. Production branch `main`; every pull request gets a preview deploy.
+Set `NEXT_PUBLIC_API_URL` to the Render API URL in Vercel, and to `http://localhost:8000` locally.
