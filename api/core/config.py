@@ -1,5 +1,6 @@
 """Settings, read from env vars (see .env.example). ENV picks the database: wayout_<env>."""
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -12,7 +13,12 @@ VOICE_KEY_MIN_LENGTH = 32  # e.g. `openssl rand -hex 24`
 
 class Settings(BaseSettings):
     # hide_input_in_errors: a ValidationError would otherwise print every setting, secrets included, to the logs.
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore", hide_input_in_errors=True)
+    # The test suite (ENV=test, set by tests/conftest.py) never reads a developer's .env: only the env vars it sets.
+    model_config = SettingsConfigDict(
+        env_file=None if os.environ.get("ENV") == "test" else (".env", "../.env"),
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
 
     env: Literal["dev", "staging", "prod", "test"] = "dev"
     # Build version for /health: GIT_SHA (docker build arg), else Render's RENDER_GIT_COMMIT, else "local".

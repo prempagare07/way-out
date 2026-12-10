@@ -122,3 +122,14 @@ async def test_unexpected_errors_are_readable_and_keep_cors(db, monkeypatch):
     assert res.status_code == 500
     assert res.json() == {"detail": "RuntimeError: database said no"}
     assert res.headers.get("access-control-allow-origin") in ("*", "https://console.example.test")
+
+
+def test_tests_never_read_a_developers_env_file(tmp_path, monkeypatch):
+    """A local .env (real CORS origins, VOICE_MOUNT, WorkOS keys...) must not change how the suite behaves."""
+    from api.core.config import Settings
+
+    (tmp_path / ".env").write_text("CORS_ORIGINS=https://only.example.test\nVOICE_MOUNT=true\n")
+    monkeypatch.chdir(tmp_path)
+    s = Settings()
+    assert s.cors_origins == "*"
+    assert s.voice_mount is False
