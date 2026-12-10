@@ -86,6 +86,10 @@ dropped, so they aren't re-raised.
 
 **S9. The Cartesia SDK logs its full start message at INFO.** That includes the per-call `agent_token`, so it reaches Render logs (`line/voice_agent_app.py:243`, third-party code). Low impact; noted for the logging work.
 
+**S10. `INTERNAL_TOKEN` can act as any household (follow-up, contract change).** `/agent/start` falls back to the `householdId` and `callId` the caller sends when Cartesia's call id matches no call we placed (`api/routes/agent.py:36-54`), and `/agent/turn` doesn't check that the pair matches a started call. So the token, or now the voice key, is "act as any household". Fix: resolve the household on the server only (from `cartesiaCallId` or the caller's number), drop the id fallback outside dev/test, and update `docs/CONTRACT.md` for `/agent/*`.
+
+**S11. The default token is hardcoded a second time** at `api/agent/chat.py:68`, instead of reading `get_settings().internal_token`. Fold it into Prompt 2's "refuse the default token in prod".
+
 **Checked and found safe:**
 - The token check uses `hmac.compare_digest` (`api/core/auth.py:12`).
 - No NoSQL injection: params are typed and bodies are Pydantic models with scalar fields.
@@ -133,9 +137,9 @@ Small branches in order, each stacked on the one before. Each runs `verify` befo
 
 1. **`fix/voice-auth` (S1).**
    - The phone agent is served only under a secret path, `/voice/<VOICE_KEY>`, so `cartesia connect --url https://<api>/voice/<VOICE_KEY>` works however Cartesia builds its `/chats` and `/ws` URLs.
-   - The API refuses to start with `VOICE_MOUNT=true` and no `VOICE_KEY` (at least 32 characters). `VOICE_KEY` is added to `render.yaml` as `sync: false`.
+   - The API refuses to start with `VOICE_MOUNT=true` and no `VOICE_KEY` (at least 32 ASCII letters or digits). `VOICE_KEY` is added to `render.yaml` as `sync: false`.
    - Tests: the wrong key gets a 404, and there's no mount without a key.
-   - Trade-off: the key appears in request logs. Rotate it by changing the env var and re-running `cartesia connect`.
+   - The key is redacted from uvicorn's request and websocket log lines and the API's error log; Render's own HTTP request logs still show it. Rotate it by changing the env var and re-running `cartesia connect`.
 2. **`fix/private-phones` (S2).**
    - One allow-list helper drops `phone`, `standInPhone` and `phoneKey` from `GET /households`, `GET /requests/open`, `GET /vehicles`, and the `household.updated` / `vehicle.updated` events on `/live`.
    - Tests assert that none of those responses contains a phone. `docs/CONTRACT.md` is updated.
@@ -143,6 +147,6 @@ Small branches in order, each stacked on the one before. Each runs `verify` befo
    - pnpm `overrides` for `postcss>=8.5.23`, `cross-spawn>=7.1.1` and `minimatch>=11.0.8`, then `pnpm audit` clean, plus lint, typecheck and build.
    - `usedforsecurity=False` on the two SHA1 calls.
    - S6 is accepted with the reason above. S7 is your machine.
-4. **Not in this audit's branches (S3, S4):** they're Prompt 2 (`fix/lock-down-endpoints`) and PRODUCT-CLEANUP Phase 2. Add `/requests/{id}/close|escalate` to that prompt's list.
+4. **Not in this audit's branches (S3, S4, S10, S11):** they're Prompt 2 (`fix/lock-down-endpoints`) and PRODUCT-CLEANUP Phase 2. Add `/requests/{id}/close|escalate`, S10 and S11 to that prompt's list.
 5. **`chore/dead-code` (D2):** drop the 12 needless `export`s in `web/`.
 6. **`refactor/dedupe` (P1, P2):** one simulated-household builder in `api/sim/`, and the two shared test fixtures in `conftest.py`.

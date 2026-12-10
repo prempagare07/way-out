@@ -1,4 +1,4 @@
-# Render Blueprint for Way Out: one Docker web service running the API with the phone agent at /voice.
+# Render Blueprint for Way Out: one Docker web service running the API with the phone agent at /voice/<VOICE_KEY>.
 # Setup and the value of each variable: docs/MIGRATION.md §2 and §3; runbook: infra/README.md.
 services:
   - type: web
@@ -30,6 +30,8 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: INTERNAL_TOKEN
+        sync: false
+      - key: VOICE_KEY # openssl rand -hex 24; Cartesia connects to /voice/<VOICE_KEY>
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false

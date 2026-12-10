@@ -7,10 +7,12 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.0.1"
+VOICE_KEY_MIN_LENGTH = 32  # e.g. `openssl rand -hex 24`
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+    # hide_input_in_errors: a ValidationError would otherwise print every setting, secrets included, to the logs.
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore", hide_input_in_errors=True)
 
     env: Literal["dev", "staging", "prod", "test"] = "dev"
     # Build version for /health: GIT_SHA (docker build arg), else Render's RENDER_GIT_COMMIT, else "local".
@@ -56,8 +58,9 @@ class Settings(BaseSettings):
     internal_token: str = "dev-token-change-me"
     cors_origins: str = "*"  # comma-separated
 
-    # Serve the Cartesia phone agent (voice/main.py) from this API at /voice. On in render.yaml.
+    # Serve the Cartesia phone agent at /voice/<voice_key> (api/voice_mount.py). On in render.yaml.
     voice_mount: bool = False
+    voice_key: str = ""
 
     # Background workers (offer expiry, change streams). Off in tests.
     run_workers: bool = True
@@ -66,6 +69,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _version_fallback(self) -> "Settings":
         self.git_sha = self.git_sha or self.render_git_commit or "local"
+        return self
+
+    @model_validator(mode="after")
+    def _voice_needs_key(self) -> "Settings":
+        if self.voice_mount and not (
+            len(self.voice_key) >= VOICE_KEY_MIN_LENGTH and self.voice_key.isascii() and self.voice_key.isalnum()
+        ):
+            raise ValueError(
+                f"VOICE_MOUNT=true needs VOICE_KEY: at least {VOICE_KEY_MIN_LENGTH} ASCII letters or digits "
+                "(openssl rand -hex 24)"
+            )
         return self
 
     @property

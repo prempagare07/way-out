@@ -126,7 +126,7 @@ Then:
 2. Copy the API key into `CARTESIA_API_KEY`.
 3. Create an agent `wayout-prod` → `CARTESIA_AGENT_ID`.
 4. Get a phone number → `CARTESIA_FROM_NUMBER_ID`.
-5. **Self-host the agent.** Per `voice/README.md`, Cartesia stopped hosting Line SDK code on Dec 1, 2026. Point the agent at your service with `cartesia connect --url https://<api-url>/voice` (or the second service's URL).
+5. **Self-host the agent.** Per `voice/README.md`, Cartesia stopped hosting Line SDK code on Dec 1, 2026. Point the agent at your service with `cartesia connect --url https://<api-url>/voice/<VOICE_KEY>` (or the second service's URL). The key is the agent's only lock: the Cartesia SDK's routes have no authentication.
 6. **On Render Free, a call that starts while the service is asleep fails or goes silent.** Test with the service awake, and move to **Starter** before any real resident is called.
 7. Before real residents call, upgrade Cartesia to **Pro ($5/mo)**: commercial use and 3 numbers.
 
@@ -171,7 +171,8 @@ Then:
 | `CARTESIA_API_KEY` | ✓ secret | | |
 | `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | ✓ | | |
 | `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
-| `VOICE_MOUNT=true` | ✓ (in `render.yaml`) | | serves the phone agent at `/voice` |
+| `VOICE_MOUNT=true` | ✓ (in `render.yaml`) | | serves the phone agent at `/voice/<VOICE_KEY>` |
+| `VOICE_KEY` | ✓ secret | | `openssl rand -hex 24`; the API won't start with the mount on and no key |
 | `NEXT_PUBLIC_API_URL` | | ✓ | |
 | `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
 
@@ -180,7 +181,7 @@ Remove `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL` (only the zone watcher uses it)
 ## 4. Go-live order (each step says how you know it worked)
 
 1. **Local:** start local Mongo, the API and the web app (see CLAUDE.md or `/dev-up`). `curl localhost:8000/health` returns `ok:true`; the console loads and seeding works.
-2. **Code prep** (Prompt 1): `docker build -f api/Dockerfile .` succeeds from the repo root. The container answers `/health` on `$PORT`, and `/voice/status` answers if the voice agent is mounted.
+2. **Code prep** (Prompt 1): `docker build -f api/Dockerfile .` succeeds from the repo root. The container answers `/health` on `$PORT`, and `/voice/<VOICE_KEY>/status` answers if the voice agent is mounted.
 3. **Atlas:** cluster, user, backups. The Render IPs come in step 4, then allowlist them.
 4. **Render Blueprint** with the env values. The deploy is green, and `curl https://<api-url>/health` shows `"env":"prod"` and the commit sha. Seeding a small world (200 homes) works.
 5. **Vercel** with `NEXT_PUBLIC_API_URL`; set `CORS_ORIGINS` on Render. The console on the Vercel URL shows live updates, and there are no CORS errors in the browser console.

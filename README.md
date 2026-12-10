@@ -185,7 +185,8 @@ cd web && pnpm i && pnpm dev     # http://localhost:3000, NEXT_PUBLIC_API_URL=ht
 # Seed the scenario + simulated households and vehicles
 curl -X POST "localhost:8000/sim/seed?scenario=pocket-fire"
 # Voice agent (Cartesia Line), served by the API at /voice
-VOICE_MOUNT=true uv run --project api uvicorn api.main:app --port 8000   # then curl localhost:8000/voice/status
+export VOICE_KEY=$(openssl rand -hex 24)
+VOICE_MOUNT=true uv run --project api uvicorn api.main:app --port 8000   # curl localhost:8000/voice/$VOICE_KEY/status
 ```
 
 Endpoints that aren't built yet return **501** `not implemented yet`.
@@ -200,7 +201,7 @@ All configuration comes from environment variables; see [`.env.example`](.env.ex
 | `MONGODB_URI` | Atlas or local replica set |
 | `ANTHROPIC_API_KEY`, `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
 | `CARTESIA_API_KEY`, `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | Outbound calls |
-| `VOICE_MOUNT`, `PUBLIC_API_URL`, `DEFAULT_HOUSEHOLD_ID` | Phone agent at `/voice` |
+| `VOICE_MOUNT`, `VOICE_KEY`, `PUBLIC_API_URL`, `DEFAULT_HOUSEHOLD_ID` | Phone agent at `/voice/<VOICE_KEY>` |
 | `INTERNAL_TOKEN` | Shared secret between the voice agent and the API |
 | `NEXT_PUBLIC_API_URL` | Web → API base URL |
 | `CORS_ORIGINS` | Allowed web origins |

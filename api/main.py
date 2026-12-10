@@ -118,7 +118,7 @@ def create_app() -> FastAPI:
     if s.voice_mount:
         from api import voice_mount  # imports the Cartesia SDK only when the phone agent is served here
 
-        voice_mount.mount(app)
+        voice_mount.mount(app, s.voice_key)
     return app
 
 

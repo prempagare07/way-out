@@ -175,15 +175,15 @@ Auth: dashboard and driver endpoints are open (no sign-in yet). `/agent/*` and w
 | GET | `/system/metrics` | → `{live: {calls, latencyMs: {realPhone, standIns}, interpreter, fallbacks, acks}, evals: data/eval-results.json \| null, dispatch: data/sim-results.json \| null, census: {reach, openRequests, duplicatesMerged}, audit: [..40]}` |
 | GET | `/health` | → `{ok, env, version, gitSha}`. `gitSha` = `GIT_SHA`, else Render's `RENDER_GIT_COMMIT`, else `local` |
 
-### Phone agent (`/voice`, only when `VOICE_MOUNT=true`)
+### Phone agent (`/voice/<VOICE_KEY>`, only when `VOICE_MOUNT=true`)
 
-The Cartesia Line SDK app from `voice/main.py`, mounted by `api/voice_mount.py`. Its shapes belong to the SDK (cartesia-line), not to us; Cartesia connects with `cartesia connect --url <api-url>/voice`.
+The Cartesia Line SDK app from `voice/main.py`, mounted by `api/voice_mount.py`. Its shapes belong to the SDK (cartesia-line), not to us. The SDK's routes have no auth, so the secret `VOICE_KEY` path segment is the lock: any other path is a 404. Cartesia connects with `cartesia connect --url <api-url>/voice/<VOICE_KEY>`.
 
 | Method | Path | Body → Response |
 |---|---|---|
-| GET | `/voice/status` | → `{status: "ok", timestamp, service}` |
-| POST | `/voice/chats` | Cartesia call request → `{websocket_url: "/voice/ws", cartesia_version, metadata}` |
-| WS | `/voice/ws` | Cartesia harness protocol: a `start` message, then caller events in, `message` / `end_call` out |
+| GET | `/voice/<VOICE_KEY>/status` | → `{status: "ok", timestamp, service}` |
+| POST | `/voice/<VOICE_KEY>/chats` | Cartesia call request → `{websocket_url: "/voice/<VOICE_KEY>/ws", cartesia_version, metadata}` |
+| WS | `/voice/<VOICE_KEY>/ws` | Cartesia harness protocol: a `start` message, then caller events in, `message` / `end_call` out |
 
 ### `data/sim-results.json` (written by `api/sim/compare.py`; read by `/system/metrics`)
 

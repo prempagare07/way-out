@@ -12,14 +12,15 @@ uv sync --project api && uv run --project api uvicorn api.main:app --reload --po
 cd web && pnpm i && pnpm dev                              # :3000, NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-Add `VOICE_MOUNT=true` to the API command to serve the phone agent at `/voice` (`curl localhost:8000/voice/status`).
+Add `VOICE_MOUNT=true VOICE_KEY=<openssl rand -hex 24>` to the API command to serve the phone agent at
+`/voice/<VOICE_KEY>` (`curl localhost:8000/voice/<VOICE_KEY>/status`).
 Keep the 6,000-home simulations local, never on the free Atlas cluster.
 
 Build and run the production image exactly as Render does:
 
 ```bash
 docker build -f api/Dockerfile --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t wayout-api .
-docker run --rm -e PORT=10000 -e VOICE_MOUNT=true -p 10000:10000 wayout-api
+docker run --rm -e PORT=10000 -e VOICE_MOUNT=true -e VOICE_KEY=<key> -p 10000:10000 wayout-api
 curl localhost:10000/health          # {"ok":true,"env":"dev",...}; MONGODB_URI is needed for real requests
 ```
 
@@ -30,13 +31,15 @@ curl localhost:10000/health          # {"ok":true,"env":"dev",...}; MONGODB_URI 
 - First setup: Render → **New → Blueprint** → the repo. Fill in every `sync: false` variable when asked
   (docs/MIGRATION.md §3). Later changes to those values go in the Dashboard → `wayout-api` → Environment.
 - Version: `/health` shows `gitSha` from Render's `RENDER_GIT_COMMIT`.
-- Phone agent: `https://<api-url>/voice`. Point Cartesia at it with `cartesia connect --url https://<api-url>/voice`.
+- Phone agent: `https://<api-url>/voice/<VOICE_KEY>`. Point Cartesia at it with
+  `cartesia connect --url https://<api-url>/voice/<VOICE_KEY>`. To rotate the key, change `VOICE_KEY` on Render, then
+  run `cartesia connect` again with the new URL.
 
 Check a deploy:
 
 ```bash
 curl https://<api-url>/health          # "env":"prod" and the commit sha
-curl https://<api-url>/voice/status    # {"status":"ok",...}
+curl https://<api-url>/voice/<VOICE_KEY>/status    # {"status":"ok",...}
 uv run --project api python scripts/smoke.py --base https://<api-url> --env prod
 ```
 
