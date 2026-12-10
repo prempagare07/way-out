@@ -304,24 +304,16 @@ async def seed(
     for i, (fire_min, persona, loc) in enumerate(sorted(raw, key=lambda r: r[0])):
         arrival = now + timedelta(minutes=first_arrival_min + (fire_min - earliest))
         docs.append(
-            {
-                "_id": base._free_id(f"hh_sim_{i:05d}", taken),
-                "address": _address(rng, loc),
-                "location": base._point(loc),
-                "zoneId": zone_of(sc, loc)["id"],
-                "phone": f"+1555{i:07d}",  # fictional
-                "language": persona.get("language", "en"),
-                "simulated": True,
-                "personaId": persona["id"],
-                "record": {},
-                "corrections": [],
-                "reach": "not_called",
-                "role": "unknown",
-                "fireArrivalAt": arrival,
-                "deadlineAt": arrival - timedelta(minutes=10),
-                "doorPriority": 0.0,
-                "updatedAt": now,
-            }
+            base._sim_household(
+                base._free_id(f"hh_sim_{i:05d}", taken),
+                phone=f"+1555{i:07d}",  # fictional
+                address=_address(rng, loc),
+                loc=loc,
+                zone_id=zone_of(sc, loc)["id"],
+                persona=persona,
+                arrival=arrival,
+                now=now,
+            )
         )
     for k in range(0, len(docs), 2000):
         await db.households.insert_many(docs[k : k + 2000], ordered=False)

@@ -11,7 +11,7 @@
 
 import math
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -127,6 +127,38 @@ def fire_minutes(home: tuple[float, float], ignition: tuple[float, float], wind_
     theta = math.radians(_bearing_deg(ignition, home) - downwind)
     speed = HEAD_SPREAD_M_PER_MIN * (1 - ECCENTRICITY) / (1 - ECCENTRICITY * math.cos(theta))
     return meters(ignition, home) / speed
+
+
+def _sim_household(
+    hh_id: str,
+    *,
+    phone: str,
+    address: str,
+    loc: tuple[float, float],
+    zone_id: str,
+    persona: dict[str, Any],
+    arrival: datetime,
+    now: datetime,
+) -> dict[str, Any]:
+    """A simulated household as every scenario seeds it."""
+    return {
+        "_id": hh_id,
+        "address": address,
+        "location": _point(loc),
+        "zoneId": zone_id,
+        "phone": phone,
+        "language": persona.get("language", "en"),
+        "simulated": True,
+        "personaId": persona["id"],
+        "record": {},
+        "corrections": [],
+        "reach": "not_called",
+        "role": "unknown",
+        "fireArrivalAt": arrival,
+        "deadlineAt": arrival - timedelta(minutes=10),
+        "doorPriority": 0.0,
+        "updatedAt": now,
+    }
 
 
 def _free_id(want: str, taken: set[str]) -> str:
@@ -279,24 +311,16 @@ async def seed(
         ch = road.project(loc)[0]
         arrival = now + timedelta(minutes=first_arrival_min + (fire_min - earliest))
         docs.append(
-            {
-                "_id": _free_id(f"hh_sim_{i:03d}", taken),
-                "address": f"{1000 + int(ch / 8)} N State Route 89A, Sedona, AZ 86336",
-                "location": _point(loc),
-                "zoneId": zone_south if ch < split else zone_north,
-                "phone": f"+1555{i:07d}",  # fictional
-                "language": persona.get("language", "en"),
-                "simulated": True,
-                "personaId": persona["id"],
-                "record": {},
-                "corrections": [],
-                "reach": "not_called",
-                "role": "unknown",
-                "fireArrivalAt": arrival,
-                "deadlineAt": arrival - timedelta(minutes=10),
-                "doorPriority": 0.0,
-                "updatedAt": now,
-            }
+            _sim_household(
+                _free_id(f"hh_sim_{i:03d}", taken),
+                phone=f"+1555{i:07d}",  # fictional
+                address=f"{1000 + int(ch / 8)} N State Route 89A, Sedona, AZ 86336",
+                loc=loc,
+                zone_id=zone_south if ch < split else zone_north,
+                persona=persona,
+                arrival=arrival,
+                now=now,
+            )
         )
     await db.households.insert_many(docs)
 

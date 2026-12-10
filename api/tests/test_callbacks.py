@@ -22,19 +22,7 @@ ROSA = {
 }
 
 
-@pytest.fixture(autouse=True)
-def fast(monkeypatch):
-    s = get_settings()
-    for k, v in {
-        "gemini_api_key": "",
-        "anthropic_api_key": "",
-        "standin_turn_delay_s": 0.0,
-        "standin_rate_per_s": 1e9,
-        "dial_rate_per_s": 1e9,
-        "cartesia_api_key": "",
-    }.items():
-        monkeypatch.setattr(s, k, v)
-    monkeypatch.setattr(dialer, "STANDIN_NO_ANSWER", 0.0)
+pytestmark = pytest.mark.usefixtures("fast_dialer")
 
 
 async def accepted_ride(db, **hh):
@@ -172,16 +160,8 @@ async def test_real_phone_callback_waits_for_cartesia_then_plays(db, monkeypatch
     assert (await db.callbacks.find_one({"_id": cb["_id"]}))["state"] == "played"
 
 
-async def test_real_phone_callback_nobody_picks_up(db, monkeypatch):
+async def test_real_phone_callback_nobody_picks_up(db, cartesia):
     house, req, a = await accepted_ride(db, simulated=False)
-    s = get_settings()
-    for k in ("cartesia_api_key", "cartesia_agent_id", "cartesia_from_number_id"):
-        monkeypatch.setattr(s, k, "x")
-
-    async def fake(hh, call_id, call_type="outbound"):
-        return "ac_1"
-
-    monkeypatch.setattr(dialer, "_cartesia_call", fake)
     now = utcnow()
     await run_worker(db, now)
     late = now + timedelta(seconds=dialer.RING_TIMEOUT_S + dialer.ANSWER_GRACE_S + 1)

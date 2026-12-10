@@ -59,3 +59,35 @@ async def client(db):
 
     async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+def cartesia(monkeypatch):
+    """Cartesia looks configured, and every call is recorded instead of placed. → [(phone, callId)]"""
+    s = get_settings()
+    for k in ("cartesia_api_key", "cartesia_agent_id", "cartesia_from_number_id"):
+        monkeypatch.setattr(s, k, "x")
+    calls = []
+
+    async def fake(hh, call_id, call_type="outbound"):
+        calls.append((hh["phone"], call_id))
+        return "ac_1"
+
+    monkeypatch.setattr("api.agent.dialer._cartesia_call", fake)
+    return calls
+
+
+@pytest.fixture
+def fast_dialer(monkeypatch):
+    """No paid models, no Cartesia, no rate limits or pauses, and stand-ins always answer."""
+    s = get_settings()
+    for k, v in {
+        "gemini_api_key": "",
+        "anthropic_api_key": "",
+        "standin_turn_delay_s": 0.0,
+        "standin_rate_per_s": 1e9,
+        "dial_rate_per_s": 1e9,
+        "cartesia_api_key": "",
+    }.items():
+        monkeypatch.setattr(s, k, v)
+    monkeypatch.setattr("api.agent.dialer.STANDIN_NO_ANSWER", 0.0)

@@ -13,20 +13,15 @@ ZONE = "zone_oak_creek_14"
 
 
 @pytest.fixture(autouse=True)
-def settings(monkeypatch):
+def settings(fast_dialer, monkeypatch):
     s = get_settings()
     for k, v in {
         "tinyfish_api_key": "sk-test",
         "public_web_url": "https://dev.example.org",
         "tinyfish_daily_cap": 5,
         "tinyfish_poll_s": 15.0,
-        "gemini_api_key": "",
-        "anthropic_api_key": "",
-        "standin_turn_delay_s": 0.0,
-        "standin_rate_per_s": 1e9,
     }.items():
         monkeypatch.setattr(s, k, v)
-    monkeypatch.setattr(dialer, "STANDIN_NO_ANSWER", 0.0)
     monkeypatch.setattr(dialer, "STANDIN_NEVER", 0.0)
 
 

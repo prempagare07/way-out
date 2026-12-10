@@ -14,18 +14,7 @@ ZONE = "zone_oak_creek_14"
 
 
 @pytest.fixture(autouse=True)
-def fast(monkeypatch):
-    s = get_settings()
-    for k, v in {
-        "gemini_api_key": "",
-        "anthropic_api_key": "",
-        "standin_turn_delay_s": 0.0,
-        "standin_rate_per_s": 1e9,
-        "dial_rate_per_s": 1e9,
-        "cartesia_api_key": "",
-    }.items():
-        monkeypatch.setattr(s, k, v)
-    monkeypatch.setattr(dialer, "STANDIN_NO_ANSWER", 0.0)
+def fast(fast_dialer, monkeypatch):
     monkeypatch.setattr(dialer, "STANDIN_NEVER", 0.0)
 
 
@@ -188,19 +177,10 @@ async def test_dial_endpoint(client, db):
     assert (await client.post("/calls/dial", json={"householdId": "hh_nope"})).status_code == 404
 
 
-async def test_real_dial_sends_ids_to_cartesia(db, monkeypatch):
-    s = get_settings()
-    for k in ("cartesia_api_key", "cartesia_agent_id", "cartesia_from_number_id"):
-        monkeypatch.setattr(s, k, "x")
-    sent = {}
-
-    async def fake(hh, call_id):
-        sent.update(hh=hh["_id"], call=call_id)
-        return "ac_123"
-
-    monkeypatch.setattr(dialer, "_cartesia_call", fake)
+async def test_real_dial_sends_ids_to_cartesia(db, cartesia):
     hh = await make_household(db, simulated=False)
     call_id = await dialer.dial(db, hh["_id"])
-    assert sent == {"hh": hh["_id"], "call": call_id}
-    assert (await db.calls.find_one({"_id": call_id}))["cartesiaCallId"] == "ac_123"
+    assert cartesia == [(hh["phone"], call_id)]
+    call = await db.calls.find_one({"_id": call_id})
+    assert call["householdId"] == hh["_id"] and call["cartesiaCallId"] == "ac_1"
     assert (await db.households.find_one({"_id": hh["_id"]}))["reach"] == "ringing"

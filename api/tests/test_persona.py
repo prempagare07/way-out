@@ -3,32 +3,14 @@ and /persona shows / edits / removes the person attached to an address (token on
 
 from datetime import timedelta
 
-import pytest
-
 from api import callbacks as cbq
 from api.agent import callbacks, dialer
-from api.core.config import get_settings
 from api.core.util import utcnow
 from api.requests import upsert_for_household
 from api.sim import seed
 from api.tests.factories import AUTH, make_household
 
 PHONE = "+14805551234"
-
-
-@pytest.fixture
-def cartesia(monkeypatch):
-    s = get_settings()
-    for k in ("cartesia_api_key", "cartesia_agent_id", "cartesia_from_number_id"):
-        monkeypatch.setattr(s, k, "x")
-    calls = []
-
-    async def fake(hh, call_id, call_type="outbound"):
-        calls.append((hh["phone"], call_id))
-        return "ac_1"
-
-    monkeypatch.setattr(dialer, "_cartesia_call", fake)
-    return calls
 
 
 async def _real_home(db, **kw):

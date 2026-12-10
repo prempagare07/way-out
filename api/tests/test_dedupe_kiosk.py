@@ -2,7 +2,7 @@
 
 import pytest
 
-from api.agent import dedupe, dialer, session
+from api.agent import dedupe, session
 from api.core.config import get_settings
 from api.requests import upsert_for_household
 from api.tests.factories import make_household
@@ -100,21 +100,6 @@ async def test_agent_turn_dedupes_automatically(db):
 
 
 # ── kiosk ─────────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def cartesia(monkeypatch):
-    s = get_settings()
-    for k in ("cartesia_api_key", "cartesia_agent_id", "cartesia_from_number_id"):
-        monkeypatch.setattr(s, k, "x")
-    calls = []
-
-    async def fake(hh, call_id, call_type="outbound"):
-        calls.append((hh["phone"], call_id))
-        return "ac_1"
-
-    monkeypatch.setattr(dialer, "_cartesia_call", fake)
-    return calls
 
 
 async def test_kiosk_turns_a_house_into_the_visitors_phone(client, db, cartesia):
