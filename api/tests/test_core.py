@@ -118,7 +118,7 @@ async def test_unexpected_errors_are_readable_and_keep_cors(db, monkeypatch):
     monkeypatch.setattr(sim_seed, "seed", boom)
     transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
-        res = await c.post("/sim/seed", headers={"Origin": "https://way-out.vercel.app"})
+        res = await c.post("/sim/seed", headers={"Origin": "https://console.example.test"})
     assert res.status_code == 500
     assert res.json() == {"detail": "RuntimeError: database said no"}
-    assert res.headers.get("access-control-allow-origin") in ("*", "https://way-out.vercel.app")
+    assert res.headers.get("access-control-allow-origin") in ("*", "https://console.example.test")
