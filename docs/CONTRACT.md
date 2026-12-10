@@ -120,6 +120,8 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 
 Auth: dashboard and driver endpoints are open (no sign-in yet). `/agent/*` and webhooks require `Authorization: Bearer $INTERNAL_TOKEN`.
 
+The simulator (`/sim/*`) is served only when `ENV` is not `prod`; in prod every `/sim` path is a 404. The web app reads `env` from `/health` and hides the sim controls in prod.
+
 Phone numbers are private: no response or `/live` event includes `phone`, `standInPhone` or `phoneKey` (`PRIVATE_FIELDS`, dropped by `out()` in `api/core/util.py`, which every route uses). Only the token-gated `/persona` views return them.
 
 | Method | Path | Body → Response |

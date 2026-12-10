@@ -15,6 +15,7 @@ import { EvacuationPlayer } from "./Evacuation";
 import type { FireView } from "@/lib/api";
 import { AnimatedNumber, AppHeader, CloseButton } from "@/components/ui";
 import { api, DEFAULT_SCENARIO, SCENARIOS, type Scenario, type StandIns } from "@/lib/api";
+import { useSimAllowed } from "@/lib/env";
 import { useLive } from "@/lib/live";
 import { useTheme } from "@/lib/theme";
 
@@ -196,7 +197,10 @@ export function Console() {
   const loadScenario = useCallback(() => {
     api.scenario().then(setScn).catch(() => undefined);
   }, []);
-  useEffect(() => loadScenario(), [loadScenario]);
+  const sim = useSimAllowed(); // prod has no simulator: no /sim calls, no sim controls
+  useEffect(() => {
+    if (sim) loadScenario();
+  }, [sim, loadScenario]);
   // The world the Seed button builds: the loaded one until someone picks another.
   const [picked, setWorld] = useState<Scenario | null>(null);
   const world: Scenario = picked ?? ((scn?.name as Scenario | undefined) || DEFAULT_SCENARIO);
@@ -234,11 +238,12 @@ export function Console() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
+    if (!sim) return;
     api
       .simControl()
       .then((r) => setStandIns(r.standIns))
       .catch(() => setStandIns(null));
-  }, []);
+  }, [sim]);
 
   const hh = useMemo(() => Object.values(households), [households]);
   const counts = {
@@ -773,59 +778,63 @@ export function Console() {
           {drawing ? (drawing.length ? "Click the second point…" : "Click the first point…") : "Close a road"}
         </button>
         <span className="h-5 w-px bg-line" />
-        <SimBadge />
-        <select
-          aria-label="World to seed"
-          className="btn min-h-8 pr-2"
-          value={world}
-          disabled={!!busy}
-          onChange={(e) => setWorld(e.target.value as Scenario)}
-        >
-          {SCENARIOS.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <button
-          className="btn min-h-8"
-          disabled={!!busy}
-          onClick={() =>
-            run(
-              "Seed",
-              async () => {
-                const r = await api.seed({ scenario: world });
-                await resync(); // the old world's homes, requests and offers leave the screen
-                loadScenario();
-                return r;
-              },
-              (r) => `Seeded ${Number((r as { households?: number }).households ?? 0).toLocaleString()} homes (SIM)`,
-            )
-          }
-        >
-          {busy === "Seed" ? "Seeding…" : "Seed"}
-        </button>
-        <button
-          className="btn min-h-8"
-          disabled={!!busy}
-          onClick={() =>
-            run(
-              "Census",
-              async () => {
-                // Phoenix: thousands of homes, so answer them in waves (fire-first) and let /live light up the map.
-                const r = await api.census(scn?.name === "scottsdale-fire" ? 400 : 0);
-                if (!(r as { started?: boolean }).started) await resync();
-                return r;
-              },
-              (r) =>
-                (r as { started?: boolean }).started
-                  ? "Calling every home, closest to the fire first (SIM)"
-                  : `${(r as { requests: number }).requests} ride requests (SIM)`,
-            )
-          }
-        >
-          {busy === "Census" ? "Calling…" : "Instant census"}
-        </button>
+        {sim && (
+          <>
+            <SimBadge />
+            <select
+              aria-label="World to seed"
+              className="btn min-h-8 pr-2"
+              value={world}
+              disabled={!!busy}
+              onChange={(e) => setWorld(e.target.value as Scenario)}
+            >
+              {SCENARIOS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn min-h-8"
+              disabled={!!busy}
+              onClick={() =>
+                run(
+                  "Seed",
+                  async () => {
+                    const r = await api.seed({ scenario: world });
+                    await resync(); // the old world's homes, requests and offers leave the screen
+                    loadScenario();
+                    return r;
+                  },
+                  (r) => `Seeded ${Number((r as { households?: number }).households ?? 0).toLocaleString()} homes (SIM)`,
+                )
+              }
+            >
+              {busy === "Seed" ? "Seeding…" : "Seed"}
+            </button>
+            <button
+              className="btn min-h-8"
+              disabled={!!busy}
+              onClick={() =>
+                run(
+                  "Census",
+                  async () => {
+                    // Phoenix: thousands of homes, so answer them in waves (fire-first) and let /live light up the map.
+                    const r = await api.census(scn?.name === "scottsdale-fire" ? 400 : 0);
+                    if (!(r as { started?: boolean }).started) await resync();
+                    return r;
+                  },
+                  (r) =>
+                    (r as { started?: boolean }).started
+                      ? "Calling every home, closest to the fire first (SIM)"
+                      : `${(r as { requests: number }).requests} ride requests (SIM)`,
+                )
+              }
+            >
+              {busy === "Census" ? "Calling…" : "Instant census"}
+            </button>
+          </>
+        )}
         <button
           className="btn min-h-8"
           disabled={!!busy}
@@ -842,79 +851,83 @@ export function Console() {
         >
           {busy === "Solve" ? "Solving…" : "Solve now"}
         </button>
-        <button
-          className={`btn min-h-8 ${evacOn ? "border-accent! text-accent" : ""}`}
-          onClick={() => setEvacOn((v) => !v)}
-          title="Play the whole night: fire, pickups, vehicles to shelters, everyone leaving (simulated)"
-        >
-          {evacOn ? "Stop evacuation" : "Play evacuation"}
-        </button>
-        {standIns?.drivers ? (
-          <button
-            className="btn min-h-8 border-fire/50 text-fire"
-            disabled={!!busy}
-            title="Stand-in drivers and auto-approve off, normal speed, nothing queued for a real phone is called"
-            onClick={() =>
-              run(
-                "Stop drive test",
-                async () => {
-                  const r = await api.driveTestStop();
-                  setStandIns(r.standIns);
-                  return r;
-                },
-                () => "Drive test stopped. Real phone calls are off.",
-              )
-            }
-          >
-            <span className="h-2 w-2 rounded-[2px] bg-fire" aria-hidden />
-            {busy === "Stop drive test" ? "Stopping…" : "Stop drive test"}
-          </button>
-        ) : (
-          <button
-            className="btn min-h-8"
-            disabled={!!busy}
-            title="Fresh world, every home answered, auto-approve + stand-in drivers on, 10× speed. Real phones are never called."
-            onClick={() =>
-              run(
-                "Drive test",
-                async () => {
-                  const r = await api.driveTest(10);
-                  await resync();
-                  setStandIns((await api.simControl()).standIns);
-                  return r;
-                },
-                (r) => {
-                  const d = r as { plan: { proposals: number }; metersPerSecond: number };
-                  return `Drive test: ${d.plan.proposals} pickups, cars move ${d.metersPerSecond} m every second (SIM, no real calls)`;
-                },
-              )
-            }
-          >
-            {busy === "Drive test" ? "Starting…" : "Drive test"}
-          </button>
+        {sim && (
+          <>
+            <button
+              className={`btn min-h-8 ${evacOn ? "border-accent! text-accent" : ""}`}
+              onClick={() => setEvacOn((v) => !v)}
+              title="Play the whole night: fire, pickups, vehicles to shelters, everyone leaving (simulated)"
+            >
+              {evacOn ? "Stop evacuation" : "Play evacuation"}
+            </button>
+            {standIns?.drivers ? (
+              <button
+                className="btn min-h-8 border-fire/50 text-fire"
+                disabled={!!busy}
+                title="Stand-in drivers and auto-approve off, normal speed, nothing queued for a real phone is called"
+                onClick={() =>
+                  run(
+                    "Stop drive test",
+                    async () => {
+                      const r = await api.driveTestStop();
+                      setStandIns(r.standIns);
+                      return r;
+                    },
+                    () => "Drive test stopped. Real phone calls are off.",
+                  )
+                }
+              >
+                <span className="h-2 w-2 rounded-[2px] bg-fire" aria-hidden />
+                {busy === "Stop drive test" ? "Stopping…" : "Stop drive test"}
+              </button>
+            ) : (
+              <button
+                className="btn min-h-8"
+                disabled={!!busy}
+                title="Fresh world, every home answered, auto-approve + stand-in drivers on, 10× speed. Real phones are never called."
+                onClick={() =>
+                  run(
+                    "Drive test",
+                    async () => {
+                      const r = await api.driveTest(10);
+                      await resync();
+                      setStandIns((await api.simControl()).standIns);
+                      return r;
+                    },
+                    (r) => {
+                      const d = r as { plan: { proposals: number }; metersPerSecond: number };
+                      return `Drive test: ${d.plan.proposals} pickups, cars move ${d.metersPerSecond} m every second (SIM, no real calls)`;
+                    },
+                  )
+                }
+              >
+                {busy === "Drive test" ? "Starting…" : "Drive test"}
+              </button>
+            )}
+            <span className="h-5 w-px bg-line" />
+            <Toggle
+              label="auto-approve"
+              checked={!!standIns?.approval}
+              onChange={(v) =>
+                run("Auto-approve", async () => setStandIns((await api.simControl({ approval: v })).standIns))
+              }
+            />
+            <Toggle
+              label="stand-in drivers"
+              checked={!!standIns?.drivers}
+              onChange={(v) =>
+                run("Stand-in drivers", async () => setStandIns((await api.simControl({ drivers: v })).standIns))
+              }
+            />
+            <Toggle
+              label="real phone calls"
+              checked={standIns?.realCalls ?? true}
+              onChange={(v) =>
+                run("Real phone calls", async () => setStandIns((await api.simControl({ realCalls: v })).standIns))
+              }
+            />
+          </>
         )}
-        <span className="h-5 w-px bg-line" />
-        <Toggle
-          label="auto-approve"
-          checked={!!standIns?.approval}
-          onChange={(v) =>
-            run("Auto-approve", async () => setStandIns((await api.simControl({ approval: v })).standIns))
-          }
-        />
-        <Toggle
-          label="stand-in drivers"
-          checked={!!standIns?.drivers}
-          onChange={(v) =>
-            run("Stand-in drivers", async () => setStandIns((await api.simControl({ drivers: v })).standIns))
-          }
-        />
-        <Toggle
-          label="real phone calls"
-          checked={standIns?.realCalls ?? true}
-          onChange={(v) =>
-            run("Real phone calls", async () => setStandIns((await api.simControl({ realCalls: v })).standIns))
-          }
-        />
         <span className="h-5 w-px bg-line" />
         <button className="btn min-h-8" onClick={() => setPanels((v) => !v)}>
           {panels ? "Hide lists" : "Show lists"}
@@ -934,8 +947,10 @@ export function Console() {
           onFire={onFire}
           zoneNames={Object.fromEntries(statics.zones.map((z) => [z.id, String(z.name ?? z.id)]))}
           fireZones={standIns?.fireZones ?? true}
-          onFireZones={(v) =>
-            run("Fire sets zones", async () => setStandIns((await api.simControl({ fireZones: v })).standIns))
+          onFireZones={
+            sim
+              ? (v) => run("Fire sets zones", async () => setStandIns((await api.simControl({ fireZones: v })).standIns))
+              : undefined
           }
           className="pointer-events-auto w-full max-w-[40rem]"
         />
