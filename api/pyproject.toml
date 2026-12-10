@@ -5,6 +5,7 @@ description = "Way Out API: agent turns, core ride rules, dispatch, hazard, live
 requires-python = ">=3.12"
 dependencies = [
     "asyncpg>=0.30",
+    "cartesia-line>=0.2.20",
     "fastapi>=0.163.0",
     "httpx>=0.28.1",
     "motor>=3.7.1",
@@ -26,6 +27,15 @@ dev = [
 # Run the server from the repo root:  uv run --project api uvicorn api.main:app --reload
 [tool.uv]
 package = false
+# cartesia-line 0.2.20 (the voice agent mounted at /voice) caps fastapi <0.135.2, starlette <1 and
+# websockets <14. It only uses FastAPI's basic routing and WebSocket API, so keep the API's own versions;
+# api/tests/test_voice_mount.py checks the mount (status, chats, websocket) on these versions.
+# Drop these overrides once a cartesia-line release allows them.
+override-dependencies = [
+    "fastapi>=0.163.0",
+    "starlette>=1.10.0",
+    "websockets>=17.4",
+]
 
 [tool.pytest.ini_options]
 pythonpath = [".."]

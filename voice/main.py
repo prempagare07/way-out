@@ -10,7 +10,8 @@ Call context comes from the outbound call's dynamic variables (householdId, call
 language), which the dialer and callback worker set. An inbound call without them uses
 DEFAULT_HOUSEHOLD_ID (the demo household).
 
-Env (cartesia env set): PUBLIC_API_URL, INTERNAL_TOKEN, DEFAULT_HOUSEHOLD_ID (optional).
+Served by the API at /voice (api/voice_mount.py, VOICE_MOUNT=true). Env, from the API service:
+PUBLIC_API_URL, INTERNAL_TOKEN, DEFAULT_HOUSEHOLD_ID (optional).
 """
 
 import logging

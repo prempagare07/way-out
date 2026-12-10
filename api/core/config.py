@@ -3,6 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.0.1"
@@ -12,7 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
 
     env: Literal["dev", "staging", "prod", "test"] = "dev"
-    git_sha: str = "local"
+    # Build version for /health: GIT_SHA (docker build arg), else Render's RENDER_GIT_COMMIT, else "local".
+    git_sha: str = ""
+    render_git_commit: str = ""
 
     mongodb_uri: str = "mongodb://localhost:27017"
     tiger_database_url: str = ""
@@ -53,9 +56,17 @@ class Settings(BaseSettings):
     internal_token: str = "dev-token-change-me"
     cors_origins: str = "*"  # comma-separated
 
+    # Serve the Cartesia phone agent (voice/main.py) from this API at /voice. On in render.yaml.
+    voice_mount: bool = False
+
     # Background workers (offer expiry, change streams). Off in tests.
     run_workers: bool = True
     offer_ttl_seconds: int = 120
+
+    @model_validator(mode="after")
+    def _version_fallback(self) -> "Settings":
+        self.git_sha = self.git_sha or self.render_git_commit or "local"
+        return self
 
     @property
     def db_name(self) -> str:

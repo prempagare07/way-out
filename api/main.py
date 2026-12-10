@@ -115,6 +115,10 @@ def create_app() -> FastAPI:
     )
     for module in ROUTERS:
         app.include_router(module.router)
+    if s.voice_mount:
+        from api import voice_mount  # imports the Cartesia SDK only when the phone agent is served here
+
+        voice_mount.mount(app)
     return app
 
 
