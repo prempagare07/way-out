@@ -26,7 +26,7 @@ function readMode(): ThemeMode {
   }
 }
 
-export function setThemeMode(mode: ThemeMode): void {
+function setThemeMode(mode: ThemeMode): void {
   try {
     if (mode === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, mode);

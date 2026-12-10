@@ -9,7 +9,7 @@ import { API_URL, api } from "./api";
 type Doc = { id: string } & Record<string, unknown>;
 type ById = Record<string, Doc>;
 
-export type LiveEvent = { type: string; data: Doc & Record<string, unknown>; at: string };
+type LiveEvent = { type: string; data: Doc & Record<string, unknown>; at: string };
 
 type LiveState = {
   connected: boolean;

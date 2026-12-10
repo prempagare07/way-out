@@ -43,7 +43,7 @@ const NAV = [
   { href: "/try", label: "Try it" },
 ];
 
-export function NavPill({ className = "" }: { className?: string }) {
+function NavPill({ className = "" }: { className?: string }) {
   const path = usePathname();
   // The most specific tab wins: /driver/fleet is Fleet, not Driver.
   const current = NAV.filter((n) => path === n.href || path.startsWith(`${n.href}/`))
@@ -125,7 +125,7 @@ export function AppHeader({ floating = false, right }: { floating?: boolean; rig
 
 // ── numbers ───────────────────────────────────────────────────────────────────
 /** Counts smoothly from the last value to the new one (instant with reduced motion). */
-export function useAnimatedNumber(value: number, ms = 700): number {
+function useAnimatedNumber(value: number, ms = 700): number {
   const [shown, setShown] = useState(value);
   const from = useRef(value);
   useEffect(() => {

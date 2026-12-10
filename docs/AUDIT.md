@@ -151,5 +151,5 @@ Small branches in order, each stacked on the one before. Each runs `verify` befo
    - Remove the three `pnpm.overrides` in `web/package.json` after the `next` / `eslint-config-next` 16 upgrade (its own `feat/` branch). Drop them one at a time and run `pnpm audit` after each, because the new `@typescript-eslint` may still want vulnerable `minimatch` 10. `engines.node >=20` is there because `minimatch` 11 needs Node 20+. Later, `chore/ci-audit`: run `pnpm audit` and `pip-audit` in CI (non-blocking or weekly, with S6 ignored by id), so the next advisory isn't caught by hand.
    - S6 is accepted with the reason above. S7 is your machine.
 4. **Not in this audit's branches (S3, S4, S10, S11):** they're Prompt 2 (`fix/lock-down-endpoints`) and PRODUCT-CLEANUP Phase 2. Add `/requests/{id}/close|escalate`, S10 and S11 to that prompt's list.
-5. **`chore/dead-code` (D2):** drop the 12 needless `export`s in `web/`.
+5. **`chore/dead-code` (D2):** drop the 12 needless `export`s in `web/`. Later, after PRODUCT-CLEANUP Phase 1 removes `/try` and `/results`: add `web/knip.json` (ignore the two D3 false positives) and a `knip` step in CI so unused exports don't creep back.
 6. **`refactor/dedupe` (P1, P2):** one simulated-household builder in `api/sim/`, and the two shared test fixtures in `conftest.py`.

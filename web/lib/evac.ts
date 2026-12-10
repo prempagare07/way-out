@@ -6,14 +6,14 @@ import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/l
 import type { Layer } from "@deck.gl/core";
 import type { Evacuation } from "@/lib/api";
 
-export type P3 = [number, number, number];
-export type Prepared = {
+type P3 = [number, number, number];
+type Prepared = {
   self: { path: P3[]; leave: number; arrive: number; fire: number | null }[];
   vehicles: (Evacuation["vehicles"][number] & { neighbor: boolean })[];
 };
 
-export const TRAIL_MIN = 6; // vehicle trail length (scenario minutes)
-export const SELF_TRAIL_MIN = 0.8; // short streaks: thousands of cars at once
+const TRAIL_MIN = 6; // vehicle trail length (scenario minutes)
+const SELF_TRAIL_MIN = 0.8; // short streaks: thousands of cars at once
 
 export function prepare(data: Evacuation): Prepared {
   const self = data.selfEvac.map(([lon, lat, leave, flat, fire]) => {
@@ -24,7 +24,7 @@ export function prepare(data: Evacuation): Prepared {
   return { self, vehicles: data.vehicles.map((v) => ({ ...v, neighbor: v.kind === "neighbor" })) };
 }
 
-export function at(path: P3[], m: number): [number, number] {
+function at(path: P3[], m: number): [number, number] {
   if (m <= path[0][2]) return [path[0][0], path[0][1]];
   const last = path[path.length - 1];
   if (m >= last[2]) return [last[0], last[1]];
@@ -42,7 +42,7 @@ export function at(path: P3[], m: number): [number, number] {
 }
 
 /** The stretch of `path` driven between minutes m0 and m1 (corners included). */
-export function slice(path: P3[], m0: number, m1: number): [number, number][] {
+function slice(path: P3[], m0: number, m1: number): [number, number][] {
   const out: [number, number][] = [at(path, m0)];
   for (const p of path) if (p[2] > m0 && p[2] < m1) out.push([p[0], p[1]]);
   out.push(at(path, m1));
@@ -52,7 +52,7 @@ export function slice(path: P3[], m0: number, m1: number): [number, number][] {
 const EARTH_M = 6_371_000;
 /** The fire front `minute` minutes after the warning, as a ring (empty before ignition). Matches the API's
  *  api/hazard/spread.front, which is also what set every home's fire arrival time. */
-export function fireRing(model: NonNullable<Evacuation["fireModel"]>, minute: number, points = 96): [number, number][] {
+function fireRing(model: NonNullable<Evacuation["fireModel"]>, minute: number, points = 96): [number, number][] {
   const elapsed = minute - model.ignitionMin;
   if (elapsed <= 0) return [];
   const [lon0, lat0] = model.ignition;

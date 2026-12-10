@@ -44,7 +44,7 @@ function directions(loc?: { coordinates: [number, number] }): string | null {
 }
 
 /** The spot in the phone's map app (Google Maps; opens the app on iOS/Android when installed). */
-export function mapLink(loc?: { coordinates: [number, number] }): string | null {
+function mapLink(loc?: { coordinates: [number, number] }): string | null {
   if (!loc) return null;
   const [lon, lat] = loc.coordinates;
   return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
