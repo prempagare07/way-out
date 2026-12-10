@@ -1,0 +1,210 @@
+# Migration: from the hackathon accounts to your own, on free tiers
+
+The goal: everything runs on accounts you own, on free plans while you build, and **under $20 a month** once real people use it. Anthropic usage is paid from your API credits.
+
+Prices and plan limits were checked in December 2026. Plans change, so confirm on each pricing page before you pay.
+
+## 0. Before anything: commit the code
+
+Right now `git ls-files` shows only `README.md`, so everything else in this folder is untracked. There are no `.env` files in the folder, so a commit is safe.
+
+1. Add `.env.*` and `!.env.example` to `.gitignore`, so a future `web/.env.local` can't be committed by accident.
+2. Run `git add -A && git commit -m "chore: import Way Out code"`, then push.
+
+## 1. Target setup
+
+| Piece | Where it runs | Plan | Cost |
+|---|---|---|---|
+| Web app (`web/`) | Vercel | Hobby | $0 |
+| API + phone agent (one Docker service) | Render web service | Free while building; Starter once real people use it | $0, then $7/mo |
+| Database (prod) | MongoDB Atlas | Free cluster (512 MB) | $0 |
+| Database (dev) | Docker on your laptop (`infra/docker-compose.local.yml`) | n/a | $0 |
+| Understanding callers | Anthropic API, Claude Haiku 5.5, with the rule interpreter as fallback | Your credits | about $0 |
+| Phone calls and voice | Cartesia | Free for testing; Pro once real people call | $0, then $5/mo |
+| CI (tests) | GitHub Actions. Render deploys itself on push to `main` | Free | $0 |
+| Error tracking | Sentry | Developer (free) | $0 |
+| Uptime alerts | UptimeRobot | Free | $0 |
+| Domain | Any registrar, or the free `*.onrender.com` and `*.vercel.app` URLs | Optional | $0, or about $10–15/yr |
+
+Only two environments: **local dev** (your laptop) and **prod** (Render). Vercel preview deployments cover "staging" for the web app. The old server setup is no longer used: Vultr, Caddy, SSH deploys, `api-dev`/`api-staging` and `vm-mongo` (see docs/PRODUCT-CLEANUP.md).
+
+### What Render's free plan means for Way Out
+
+- **It sleeps.** Render spins a free service down after 15 minutes without inbound requests and takes up to a minute to start again. While it's asleep or waking:
+  - the console and driver pages hang;
+  - the `/live` socket drops;
+  - the background work inside the API stops: offer expiry, callbacks, the dialer's retry ladder and change streams.
+
+  Fine for building and testing; **not acceptable once a real fire depends on it.**
+- **A keep-alive ping is a stopgap.** An UptimeRobot check every 5 minutes keeps it awake. One service running all month (about 744 hours) fits in the 750 free hours. But Render staff have called this pattern abuse of the free tier, so use it for demos and testing only.
+- **It's small and can restart at any time.** Free is 512 MB of RAM and a small CPU share. The disk is wiped on every redeploy, which is fine because the data lives in Atlas.
+- **Starter ($7/mo)** has the same 512 MB, but 0.5 CPU, and it never sleeps. That's the production plan.
+
+### Monthly budget
+
+| Stage | What you pay | Total |
+|---|---|---|
+| Building and testing | nothing | **$0/mo** |
+| Real people calling | Render Starter $7 + Cartesia Pro $5 + domain ≈ $1 | **≈ $13/mo** |
+| Commercial (Vercel Hobby no longer allowed) | the above + the Next.js app as a second Render Starter service $7 | **≈ $20/mo** (about $19 without a custom domain) |
+
+### What would push you over $20
+
+- **Vercel Hobby is for personal, non-commercial use only.** Vercel Pro is $20 per user a month. The cheaper path is the second Render Starter service above.
+- **Outgrowing 512 MB.** The next Render size, Standard, is $25/mo. Keep the 6,000-home simulations local; production only holds real households.
+- **Outgrowing the free Atlas cluster.** Atlas Flex costs $8–30 for 30 days depending on load.
+- **Cartesia:** the free plan doesn't allow commercial use. Pro is $5/mo and includes $5 of agent usage, about 110 call minutes at $0.03/min plus $0.014/min on a Cartesia number.
+- **UptimeRobot's free plan is for hobby and non-profit projects.** Swap it once Way Out is commercial.
+
+If you'd ever rather have a plain server, a Vultr 1–2 GB machine is $5–10/mo and never sleeps. The old `infra/` scripts did that.
+
+## 2. Accounts to create, in order
+
+Use one password manager entry per account. Turn on 2FA everywhere.
+
+### 1. GitHub (the repo already exists: `prempagare07/way-out`)
+
+- **Settings → Actions → General:** allow Actions. CI only runs the tests; no deploy secrets are needed.
+- **Settings → Billing:** set the Actions spending limit to $0. Public repos run Actions free; private repos get a monthly included allowance.
+
+### 2. Render (free web service)
+
+First, the code needs four changes. Prompt 1 in docs/CLAUDE-CODE.md does them:
+
+- **A `render.yaml` Blueprint** for one Docker web service `wayout-api`:
+  - `dockerfilePath: ./api/Dockerfile`, `dockerContext: .`
+  - `healthCheckPath: /health`
+  - `plan: free`, region `oregon`
+  - `ENV=prod`; secrets marked `sync: false`
+- **A Dockerfile that builds from the repo root.** Render's build settings are a Dockerfile path and a build context. The current Dockerfile uses a separate named context for `data/`, so it won't build there as is.
+- **The API listens on `$PORT`** (Render sets it) and reads its version from `RENDER_GIT_COMMIT` when `GIT_SHA` isn't set.
+- **The phone agent inside the API.** `voice/main.py` builds a Cartesia `VoiceAgentApp`, which is a plain FastAPI app (`.fastapi_app`). Mount it at `/voice` so one free service covers both. If Cartesia can't reach its websocket under a path prefix, make it a second Render service instead. Two always-on free services won't fit in 750 hours, so in that case go Starter.
+
+Then:
+
+1. Sign up at render.com with GitHub (Hobby workspace, $0). Give the Render GitHub app access to `prempagare07/way-out` only.
+2. **New → Blueprint** → pick the repo. Render creates `wayout-api` from `render.yaml`.
+3. **Environment:** fill in the secret values (§3). They stay in Render, never in `render.yaml`.
+4. **Auto-deploy:** on push to `main`. Each deploy rebuilds the image.
+5. **Connect → Outbound:** copy the outbound IP ranges for the Atlas allowlist (step 3).
+6. Your API URL is `https://wayout-api.onrender.com`. With a domain, add `api.<domain>` under Settings → Custom Domains, as a CNAME to the onrender.com host; Render issues HTTPS.
+
+### 3. MongoDB Atlas (free cluster)
+
+1. Create a project `way-out`, then a **Free** cluster on AWS `us-west-2` (Oregon, next to the Render region).
+2. **Database Access:** create a user `wayout-api` with readWrite on `wayout_prod` and a long random password.
+3. **Network Access:** add the **Render outbound ranges** from step 2.5. Those ranges are shared with other Render customers, so the password still matters. Avoid `0.0.0.0/0`.
+4. **Backups:** turn on free-cluster backups. Atlas takes a daily snapshot and keeps four.
+5. **Connect → Drivers:** copy the `mongodb+srv://…` URI into Render as `MONGODB_URI`.
+6. Know the limits:
+   - 512 MB of storage, so keep the big simulations local.
+   - Atlas may deactivate a free cluster that sits idle.
+   - Change streams (which `/live` needs) work on the free cluster.
+
+### 4. Vercel (Hobby)
+
+1. Add New Project → import `prempagare07/way-out` → set **Root Directory** to `web`. Production branch: `main`.
+2. Environment variable `NEXT_PUBLIC_API_URL` = your Render API URL (Production and Preview).
+3. Copy the Vercel production URL into Render's `CORS_ORIGINS`.
+
+### 5. Anthropic Console (your credits)
+
+1. Create a workspace or project `way-out` and an API key just for it. Set a **monthly spend limit**.
+2. In Render's environment:
+   ```
+   ANTHROPIC_API_KEY=<key>
+   ALLOW_PAID_MODELS=true
+   CLAUDE_FALLBACK_MODEL=claude-haiku-5-5
+   GEMINI_API_KEY=
+   ```
+   With no Gemini key, the interpreter goes Claude → rule parser (see `api/agent/interpreter.py`).
+3. Cost: Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens for prompts up to 100K tokens. One caller turn (about 2K tokens in, 200 out) costs about $0.0003, so 1,000 six-turn calls cost under $2.
+
+### 6. Cartesia (voice and phone)
+
+1. Create an account. Start on **Free**: 20K credits, $1 of agent usage, 1 phone number, testing only.
+2. Copy the API key into `CARTESIA_API_KEY`.
+3. Create an agent `wayout-prod` → `CARTESIA_AGENT_ID`.
+4. Get a phone number → `CARTESIA_FROM_NUMBER_ID`.
+5. **Self-host the agent.** Per `voice/README.md`, Cartesia stopped hosting Line SDK code on Dec 1, 2026. Point the agent at your service with `cartesia connect --url https://<api-url>/voice` (or the second service's URL).
+6. **On Render Free, a call that starts while the service is asleep fails or goes silent.** Test with the service awake, and move to **Starter** before any real resident is called.
+7. Before real residents call, upgrade Cartesia to **Pro ($5/mo)**: commercial use and 3 numbers.
+
+### 7. Sentry (Developer, free)
+
+- The free plan gives one user and 5,000 errors a month.
+- Create two projects: `wayout-api` (Python / FastAPI) and `wayout-web` (Next.js).
+- The SDKs aren't wired in yet. That's a cleanup task: add `SENTRY_DSN` to the API and `NEXT_PUBLIC_SENTRY_DSN` to the web app.
+
+### 8. UptimeRobot (free)
+
+- Add HTTP monitors on `https://<api-url>/health` and the web app's home page (every 5 minutes, email alerts).
+- On Render Free, the API monitor also keeps the service awake while you test.
+
+### 9. Domain (optional)
+
+- Not needed: the `onrender.com` and `vercel.app` URLs work, with HTTPS.
+- With a domain: `api` → CNAME to the Render host, `app` → CNAME to `cname.vercel-dns.com`.
+
+### 10. Generated by you (no account)
+
+- `INTERNAL_TOKEN`: run `openssl rand -hex 24`. The API must refuse to start in prod with the default (cleanup task).
+
+### No longer needed
+
+- **Vultr, SSH keys, Caddy, the VM scripts:** Render replaces them.
+- **Google Gemini:** optional free backup only.
+- **TinyFish, Tiger Data, NASA FIRMS (never wired in), AWS Bedrock.**
+
+## 3. Where each variable lives
+
+| Variable | Render (`wayout-api`) | Vercel | Notes |
+|---|---|---|---|
+| `ENV=prod` | ✓ (in `render.yaml`) | | |
+| `PORT` | set by Render | | the API must listen on it |
+| `MONGODB_URI` | ✓ secret | | |
+| `INTERNAL_TOKEN` | ✓ secret | | the API and the mounted voice agent share it |
+| `PUBLIC_API_URL` = your Render API URL | ✓ | | the voice agent calls back here |
+| `CORS_ORIGINS` = the Vercel URL (not `*`) | ✓ | | |
+| `ANTHROPIC_API_KEY` | ✓ secret | | |
+| `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | ✓ | | |
+| `CARTESIA_API_KEY` | ✓ secret | | |
+| `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | ✓ | | |
+| `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
+| `NEXT_PUBLIC_API_URL` | | ✓ | |
+| `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
+
+Remove `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL` (only the zone watcher uses it), `FIRMS_MAP_KEY`, `COUNTY_PAGE_URL`, `AWS_*`, `BEDROCK_*` and `GEMINI_*` from `.env.example` as part of the cleanup.
+
+## 4. Go-live order (each step says how you know it worked)
+
+1. **Local:** start local Mongo, the API and the web app (see CLAUDE.md or `/dev-up`). `curl localhost:8000/health` returns `ok:true`; the console loads and seeding works.
+2. **Code prep** (Prompt 1): `docker build -f api/Dockerfile .` succeeds from the repo root. The container answers `/health` on `$PORT`, and `/voice/status` answers if the voice agent is mounted.
+3. **Atlas:** cluster, user, backups. The Render IPs come in step 4, then allowlist them.
+4. **Render Blueprint** with the env values. The deploy is green, and `curl https://<api-url>/health` shows `"env":"prod"` and the commit sha. Seeding a small world (200 homes) works.
+5. **Vercel** with `NEXT_PUBLIC_API_URL`; set `CORS_ORIGINS` on Render. The console on the Vercel URL shows live updates, and there are no CORS errors in the browser console.
+6. **Cartesia:** run `cartesia connect`. A test call to your own phone from the console works end to end (wake the service first on Free).
+7. **Sentry + UptimeRobot.** Throw a test error and see it in Sentry. The monitors show Up.
+8. `uv run --project api python scripts/smoke.py --base https://<api-url> --env prod` passes.
+9. **Before real users:** Render → `wayout-api` → change instance type to Starter; Cartesia → Pro.
+
+## 5. Old-account and old-server code to remove or fix
+
+| File | Action |
+|---|---|
+| `infra/docker-compose.yml`, `infra/Caddyfile`, `infra/bootstrap-vm.sh`, `infra/deploy.sh` | delete (Render replaces them). Keep `infra/docker-compose.local.yml` for local Mongo |
+| `.github/workflows/deploy.yml`, `.github/workflows/vm-mongo.yml` | delete. Render deploys on push to `main`; `ci.yml` keeps the tests |
+| `infra/README.md` | rewrite as a short Render + local-dev runbook |
+| `api/Dockerfile` | build from the repo root, listen on `$PORT` |
+| `voice/README.md` | drop the old Cartesia agent ID and number and the hosted `cartesia env set/deploy`; document the `/voice` mount and `cartesia connect` |
+| `api/tests/test_core.py:121,124` | replace origin `https://way-out.vercel.app` with a neutral one |
+
+## 6. Shut down the hackathon stack (once yours works)
+
+Ask the teammates who own these to:
+
+- delete the old Vercel project and the Cartesia agent and number;
+- destroy the old Vultr server, or at least remove the root key that was shared in chat from its `authorized_keys`;
+- revoke any API keys they created.
+
+Don't reuse any key that came from a teammate's account.
