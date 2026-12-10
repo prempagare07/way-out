@@ -4,7 +4,6 @@ version = "0.0.1"
 description = "Way Out API: agent turns, core ride rules, dispatch, hazard, live events"
 requires-python = ">=3.12"
 dependencies = [
-    "asyncpg>=0.30",
     "cartesia-line>=0.2.20",
     "fastapi>=0.163.0",
     "httpx>=0.28.1",

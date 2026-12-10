@@ -165,9 +165,9 @@ export function Console() {
   const vehicles = useLive((s) => s.vehicles);
   const liveZones = useLive((s) => s.zones);
   const liveHazards = useLive((s) => s.hazards);
-  // A new seed writes a new fire run (hazards/fire_run); its store flips to "tiger" once Tiger has it.
+  // A new seed writes a new fire run (hazards/fire_run) with a new runId.
   const fireRun = liveHazards["fire_run"] as Doc | undefined;
-  const fireRunKey = `${String(fireRun?.runId ?? "")}:${String(fireRun?.store ?? "")}`;
+  const fireRunKey = String(fireRun?.runId ?? "");
   const plan = useLive((s) => s.plan);
   const { theme } = useTheme();
   const lastSafety = useLive((s) => s.safety[s.safety.length - 1]);
