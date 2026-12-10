@@ -462,3 +462,37 @@ def test_status_templates_match_contract():
     assert templates.status_line("en", "driver_accepted", None) == templates.STATUS["en"]["driver_accepted_no_detail"]
     one = templates.status_line("en", "driver_accepted", {"name": "Lena", "eta": 1.4, "vehicleKind": "neighbor"})
     assert "is 1 minute away" in one and "minutes" not in one
+
+
+async def test_a_simulated_home_never_calls_claude_even_with_a_key(db, monkeypatch):
+    """Budget rule: any turn on a simulated household (the chat CLI, a sim, a future caller) uses the free rules."""
+    from api.agent import session
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
+
+    async def paid(prompt, http):
+        raise AssertionError("Claude was called for a simulated home")
+
+    monkeypatch.setattr(interpreter, "_claude", paid)
+    hh = await make_household(db)  # simulated by default
+    await session.start(db, hh["_id"], "outbound", "call_sim")
+    await session.turn(db, "call_sim", hh["_id"], "yes")
+    turn = (await db.calls.find_one({"_id": "call_sim"}))["turns"][-1]
+    assert turn.get("interpreter") == "rules" and not turn.get("fallback")
+
+
+async def test_a_real_home_uses_claude_when_a_key_is_set(db, monkeypatch):
+    from api.agent import session
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
+    called = []
+
+    async def claude(prompt, http):
+        called.append(1)
+        return {"set": [], "answer": "yes", "flags": [], "ack": ""}
+
+    monkeypatch.setattr(interpreter, "_claude", claude)
+    hh = await make_household(db, simulated=False, phone="+16025550177")
+    await session.start(db, hh["_id"], "outbound", "call_real")
+    await session.turn(db, "call_real", hh["_id"], "yes")
+    assert called

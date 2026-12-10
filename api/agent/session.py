@@ -76,7 +76,7 @@ async def start(db: AsyncIOMotorDatabase, household_id: str, call_type: str, cal
                 "householdId": household_id,
                 "direction": call_type,
                 "startedAt": now,
-                "simulated": bool(hh.get("simulated")),  # /system splits real-phone vs stand-in latency
+                "simulated": bool(hh.get("simulated")),  # real-phone vs stand-in latency
                 "turns": [],
             },
         },
@@ -115,7 +115,8 @@ async def turn(
     *,
     use_models: bool = True,
 ) -> dict[str, Any]:
-    """One resident turn. `use_models=False` (stand-ins, free evals) skips Claude entirely."""
+    """One resident turn. Claude only for a real household (and `use_models`); a simulated home always gets the
+    free rules, whoever calls (stand-ins, evals, the chat CLI)."""
     t0 = time.perf_counter()
     hh = await _household(db, household_id)
     call = await db.calls.find_one({"_id": call_id})
@@ -136,7 +137,7 @@ async def turn(
         record=record,
         recent=(call.get("turns") or [])[-6:],
         language=state.get("language", language),
-        use_models=use_models,
+        use_models=use_models and not hh.get("simulated"),
     )
     await log_task
 
@@ -181,7 +182,7 @@ async def turn(
         "requestStatus": status,
         "guardBlocked": verdict.blocked,
         "stage": state["stage"],
-        # The only AI-written words in the turn (evals, /system): what it proposed, and what was spoken.
+        # The only AI-written words in the turn (evals): what it proposed, and what was spoken.
         "ackProposed": it.ack,
         "ack": verdict.ack,
         "guardReason": verdict.reason,

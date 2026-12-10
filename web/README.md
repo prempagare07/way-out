@@ -12,7 +12,6 @@ pnpm lint && pnpm typecheck && pnpm build
 | `/console` | Dispatcher map, requests, plan approval, closures, alerts |
 | `/driver` (PWA) | Offers, run, GPS, pickups, SOS, man-down (`app/driver/safety.ts`) |
 | `/calls` | Live calls, transcripts, records |
-| `/system` | Metrics, evals, simulated dispatch comparison, audit log |
 
 - `lib/api.ts`: REST client for CONTRACT §2.
 - `lib/live.ts`: one `/live` socket → Zustand store per collection, reconnect with backoff + REST resync.

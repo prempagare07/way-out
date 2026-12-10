@@ -53,6 +53,13 @@ async def test_stop_drive_test_turns_everything_off_and_drops_queued_calls(clien
     assert await db.callbacks.count_documents({"state": "queued"}) == 0
 
 
+async def test_persona_needs_the_internal_token(client, db):
+    real = await _real_home(db)
+    assert (await client.get("/persona")).status_code == 401
+    assert (await client.get(f"/persona/{real['_id']}")).status_code == 401
+    assert (await client.delete(f"/persona/{real['_id']}")).status_code == 401
+
+
 async def test_persona_lists_and_shows_the_phone_on_an_address(client, db):
     real = await _real_home(db, address="3501 N State Route 89A, Sedona, AZ 86336")
     await make_household(db)  # simulated: not listed by default

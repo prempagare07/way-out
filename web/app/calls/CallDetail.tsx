@@ -97,7 +97,7 @@ function Transcript({ turns, live }: { turns: CallTurn[]; live: boolean }) {
                   {Math.round(t.latencyMs)} ms
                 </span>
               )}
-              {t.speaker === "agent" && t.interpreter && (
+              {t.speaker === "agent" && t.interpreter && t.interpreter !== "claude" && (
                 <span className="rounded border border-line px-1.5">{t.interpreter}</span>
               )}
               {t.fallback && <span className="rounded border border-help/40 px-1.5 text-help">fallback</span>}

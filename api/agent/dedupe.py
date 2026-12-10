@@ -3,7 +3,7 @@
 When a household's request is created or its needs change, compare it with the other open requests:
 
   1. Location: the two homes must be within 50 m (rule check, always on).
-  2. Identity: the same address once normalized ("1225 N State Route 89A" == "1225 north sr 89a"),
+  2. Identity: the same address once normalized ("1225 N State Route 89A" == "1225 north sr 89a").
      Two homes 50 m apart with differently written addresses are kept apart; a dispatcher can merge them.
 
 The newer request gets `dupOf = <older request id>` (the solver and the console skip it), and its needs
@@ -69,16 +69,6 @@ def meters(a: list[float] | tuple[float, float], b: list[float] | tuple[float, f
 def _coords(hh: dict[str, Any]) -> list[float] | None:
     c = (hh.get("location") or {}).get("coordinates")
     return list(c) if c and len(c) == 2 else None
-
-
-def describe(hh: dict[str, Any], need: dict[str, Any] | None) -> str:
-    """Text we embed: the address and what the home needs (no names: we don't store them)."""
-    r = hh.get("record") or {}
-    parts = [hh.get("address", ""), f"{r.get('peopleCount') or '?'} people", r.get("mobility") or ""]
-    parts += r.get("medical") or []
-    if need:
-        parts.append(f"wheelchair {need.get('wheelchair', 0)} stretcher {need.get('stretcher', 0)}")
-    return " | ".join(p for p in parts if p)
 
 
 def merge_need(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:

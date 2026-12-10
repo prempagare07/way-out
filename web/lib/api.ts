@@ -33,8 +33,6 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 type Doc = { id: string } & Record<string, unknown>;
 
-/** GET /hazards/fire. Scenario input, not a forecast. */
-
 /** GET /sim/evacuation. Minutes count from the warning (when the world was seeded). */
 export type Evacuation = {
   t0: string;
@@ -52,6 +50,7 @@ export type Evacuation = {
   error?: string;
 };
 
+/** GET /hazards/fire. Scenario input, not a forecast. */
 export type FireView = {
   runId: string;
   label: string;
@@ -181,20 +180,6 @@ export type DriverRun = { vehicle: Doc; offers: RunStop[]; run: RunStop[]; shelt
 
 export type StandIns = { voice: boolean; drivers: boolean; approval: boolean; fireZones: boolean; realCalls: boolean };
 
-type Latency = { p50: number | null; p95: number | null; turns: number };
-export type EvalSummary = {
-  personas: number;
-  callsCompleted: number;
-  fieldAccuracy: Record<string, number>;
-  overallFieldAccuracy: number | null;
-  roleAccuracy: number | null;
-  needAccuracy: number | null;
-  correctionsCaught: string;
-  honesty: { turnsJudged: number; turnsPassed: number; failures: number };
-  acks: { proposed: number; blocked: number };
-  latencyMs: Latency;
-  interpreters: string[];
-};
 export type HouseholdRecord = {
   canLeave?: "yes" | "no" | "unsure";
   peopleCount?: number;
