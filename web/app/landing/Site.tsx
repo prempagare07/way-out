@@ -56,8 +56,8 @@ export function SiteFooter() {
             Every home called. Every rider matched. Nobody is told help is coming until a driver says yes.
           </p>
           <p className="mt-4 rounded-xl border border-fire/30 bg-fire/5 px-3 py-2 text-xs leading-relaxed text-ink">
-            Way Out is a hackathon prototype, not an official emergency service. Homes, people and the fire on these
-            pages are simulated. <b>In an emergency, call 911.</b>
+            Way Out is not an official emergency service, and no county uses it yet. The homes, people and fire on
+            this site are simulated. <b>In an emergency, call 911.</b>
           </p>
         </div>
         <FooterCol
@@ -88,8 +88,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-line">
         <p className="mx-auto max-w-7xl px-5 py-5 text-xs text-muted sm:px-8">
-          Built in 24 hours at SunHacks 9.0, Arizona State University · November 2026 · Map data © OpenStreetMap
-          contributors
+          Map data © OpenStreetMap contributors
         </p>
       </div>
     </footer>
