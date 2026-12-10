@@ -23,7 +23,7 @@ SET ─► call everyone ─► census ─► ride requests ─► plan ─► d
 Five rules hold the whole design together:
 
 1. **One database is the truth.** Everything reads and writes MongoDB through the API. Nothing calls another part's internals.
-2. **The AI interprets. Code decides.** Gemini turns speech into structured fields. A state machine chooses what happens next.
+2. **The AI interprets. Code decides.** Claude (or the rule parser) turns speech into structured fields. A state machine chooses what happens next.
 3. **Promises live in code.** Anything said about a ride comes from a fixed template chosen by the ride's status. Nobody hears "help is coming" until a driver has accepted.
 4. **Silence is never safe.** An unanswered home is retried, texted, and finally put on a door-knock list.
 5. **Accepted rides don't move.** Re-planning never takes an accepted pickup away from a driver unless no route can reach it in time.
@@ -37,8 +37,8 @@ Five rules hold the whole design together:
 | Resident | Any phone, including a landline | Phone call (Cartesia) | Answers questions, hears honest updates |
 | Dispatcher | Laptop | `/console`, `/calls` | Watches the map, approves plans, closes roads, reads safety alerts |
 | Driver | Smartphone | `/driver` (PWA) | Accepts offers, follows the run, confirms pickups, sends SOS |
-| County | Public web page | Ready/Set/Go status | Changes zone status (we read it with TinyFish) |
-| Visitor | Phone + laptop | `/` kiosk, `/system` | Gets called as a resident, inspects the numbers |
+| County | Alert feed or dispatcher | `POST /zones/{id}/status` | Changes zone status (Ready / Set / Go) |
+| Visitor | Phone or laptop | `/`, `/about` | Reads how it works and the simulated results |
 
 ---
 
@@ -54,36 +54,27 @@ flowchart TB
 
   subgraph External services
     CL[Cartesia Line<br/>telephony · Ink STT · Sonic TTS]
-    GM[Gemini API<br/>interpret · embed · vision]
-    CA[Claude API<br/>fallback · eval grader]
-    FI[NASA FIRMS<br/>satellite fire points]
-    TF[TinyFish<br/>web agent]
-    CP[County / drill page<br/>Ready · Set · Go]
+    CA[Claude API<br/>Haiku interprets · Opus grades evals]
+    CF[County alert feed<br/>Ready · Set · Go]
   end
 
   subgraph WayOut[Way Out]
     WEB[Web app<br/>Next.js on Vercel]
-    API[API<br/>FastAPI on Vultr]
+    API[API<br/>FastAPI on Render]
     WK[Workers<br/>dialer · callbacks · solver loop · hazard clock]
   end
 
   DB[(MongoDB Atlas)]
-  TS[(Tiger Data)]
 
   R <--> CL
   CL <-->|"/agent/start · /agent/turn"| API
-  API --> GM
   API --> CA
-  WK --> FI
-  TF -->|reads| CP
-  TF -->|"/zones/:id/status"| API
+  CF -->|"/zones/:id/status"| API
   DR <--> WEB
   DS <--> WEB
   WEB <-->|"REST + WebSocket /live"| API
   API <--> DB
   WK <--> DB
-  API --> TS
-  WK --> TS
   WK -->|outbound calls| CL
 ```
 
@@ -94,19 +85,18 @@ flowchart TB
 | Component | Responsibility | Tech | Folder |
 |---|---|---|---|
 | **Voice agent** | Runs the phone call. Sends each utterance to the API and speaks back what the API returns | Cartesia Line SDK (Python) | `voice/` |
-| **Agent service** | Turn handling: interpreter → state machine → templates → honesty guard → `say[]` | FastAPI, Gemini, Claude | `api/agent/` |
+| **Agent service** | Turn handling: interpreter → state machine → templates → honesty guard → `say[]` | FastAPI, Claude Haiku, rule parser | `api/agent/` |
 | **Dialer + reach ladder** | Calls homes in priority order, retries, texts, door-check list | asyncio worker | `api/agent/dialer.py` |
 | **Callback worker** | Calls residents when their ride status changes | asyncio worker | `api/agent/callbacks.py` |
-| **Zone watcher** | Reads Ready/Set/Go pages with TinyFish and starts calls at SET | TinyFish + cron | `api/routes/zones.py` |
+| **Zone status** | Takes Ready/Set/Go from a webhook or the simulated fire and starts calls at SET | FastAPI | `api/hazard/zones.py`, `api/routes/zones.py` |
 | **Core rules** | Request status machine, offers, atomic accept, expiry, audit log | FastAPI, Motor | `api/requests.py`, `api/routes/assignments.py` |
 | **Live hub** | Turns Mongo change streams into WebSocket events | FastAPI WebSocket | `api/live.py` |
 | **Dispatcher (solver)** | Plans which vehicle picks up whom, re-plans on change | Python | `api/dispatch/` |
 | **Hazard service** | Fire front, arrival time per home, automatic road closures | Python (NumPy, Shapely) | `api/hazard/` |
-| **Simulator** | 200 stand-in homes, drivers, fire clock, impact comparison | Python | `api/sim/` |
+| **Simulator** | Stand-in homes (200 or ~6,000), drivers, fire clock, evacuation replay | Python | `api/sim/` |
 | **Console** | Dispatcher map, requests, plan approval, closures, alerts | Next.js, MapLibre, deck.gl | `web/app/console/` |
 | **Driver app** | Offers, run, GPS, pickup confirmation, SOS, man-down | Next.js PWA | `web/app/driver/` |
 | **Call floor** | Live transcripts and records | Next.js | `web/app/calls/` |
-| **System page** | Metrics, evals, audit trail | Next.js | `web/app/system/` |
 | **Evals** | Persona calls, Claude grader, accuracy and honesty numbers | Python | `evals/` |
 
 ---
@@ -134,7 +124,7 @@ erDiagram
 - **Callback:** one phone call we owe a resident because their ride status changed. The unique key `request:assignment:status` makes callbacks idempotent.
 - **Plan:** one run of the solver (version, solver used, solve time, offers that changed).
 
-**Tiger Data** holds the fast-moving numbers: vehicle positions every second, fire detections, call-turn latency, and KPIs. MongoDB holds the state. Tiger Data holds the history. The `/system` page and the replay read from it.
+MongoDB holds both the state and the history (the audit log, call turns, plan versions).
 
 ---
 
@@ -144,16 +134,14 @@ erDiagram
 
 ```mermaid
 sequenceDiagram
-  participant CP as County / drill page
-  participant TF as TinyFish
+  participant CF as County alert feed
   participant API as API
   participant DB as MongoDB
   participant DL as Dialer
   participant CL as Cartesia
   participant R as Resident
 
-  TF->>CP: read zone status (every 60 s)
-  TF->>API: POST /zones/oak_creek_14/status {set}
+  CF->>API: POST /zones/oak_creek_14/status {set}
   API->>DB: zone.status = set
   DB-->>DL: change stream: zone set
   DL->>DB: queue in-zone homes by priority (known needs first, earliest deadline)
@@ -163,7 +151,7 @@ sequenceDiagram
   end
 ```
 
-- Real calls go only to real phone numbers someone entered (kiosk or test). The other ~200 homes are **stand-ins**: they run the same agent over text, replying with persona scripts, so the census fills for real.
+- Real calls go only to real phone numbers someone entered (for testing). The other ~200 homes are **stand-ins**: they run the same agent over text, replying with persona scripts, so the census fills for real.
 - Cartesia numbers place at most one outbound call per second. A real deployment adds more numbers to go faster.
 
 ### 6.2 One turn of a call
@@ -173,7 +161,7 @@ sequenceDiagram
   participant R as Resident
   participant CL as Cartesia Line
   participant AG as Agent turn API
-  participant IN as Interpreter (Gemini → Claude)
+  participant IN as Interpreter (Claude → rules)
   participant SM as State machine
   participant HG as Honesty guard
   participant DB as MongoDB
@@ -200,7 +188,7 @@ sequenceDiagram
 | Templates (code) | Every sentence about ride status, ETA, driver name | — |
 | Honesty guard (code) | Drop an acknowledgment that sounds like a promise or contains digits | — |
 
-**Latency budget per turn:** interpreter ≤ 1.0 s at p50. If Gemini hasn't answered in 2.5 s, the same prompt goes to Claude Sonnet. Database writes and events are fire-and-forget. Each turn's latency is written to Tiger Data.
+**Latency budget per turn:** interpreter ≤ 1.0 s at p50. If Claude fails or times out, the free rule parser answers instead. Database writes and events are fire-and-forget. Each turn's latency is stored on the call.
 
 ### 6.3 Request → plan → approve → accept → callback (the happy path)
 
@@ -276,7 +264,7 @@ The driver app also shows "Fire 400 m NE · closing in" and warns if the route p
 
 ```mermaid
 flowchart LR
-  F[NASA FIRMS VIIRS points<br/>or scenario.json replay] --> C[Cluster into fire front]
+  F[Scenario fire timeline<br/>scenario.json replay] --> C[Cluster into fire front]
   W[Wind speed + direction] --> S
   C --> S[Elliptical spread<br/>arrival time grid]
   S --> A[fireArrivalAt per home]
@@ -353,15 +341,14 @@ stateDiagram-v2
 
 | Job | Model | Why |
 |---|---|---|
-| Interpret each utterance | **Gemini Flash** (`GEMINI_MODEL`) with a JSON schema | Fast, cheap |
-| Backup interpreter | **Claude Sonnet 5.5** | Gemini slower than 2.5 s or failing |
-| Photo hazard reports (not built) | **Gemini** vision | Reads smoke, flames, blocked roads in a photo |
-| Duplicate detection | **Gemini embeddings** + Atlas Vector Search | Same household reached by several callers |
-| Eval grader | **Claude Opus 5.5** | Grades every agent line against the call-taker principles |
+| Interpret each utterance (live calls) | **Claude Haiku 5.5** (`CLAUDE_MODEL`) with a JSON schema | Fast, cheap; only when `ANTHROPIC_API_KEY` is set |
+| Fallback, and all simulated calls | **Rule parser** (`api/agent/interpreter.py`) | Free; used when Claude is off or fails, and always for stand-ins and evals |
+| Duplicate detection | Address rule | Same household reached by several callers |
+| Eval grader (run by hand, billed) | **Claude Opus 5.5** | Grades every agent line against the call-taker principles |
 
 **Why honesty lives in code, not the prompt:** an AI under pressure ("please, is someone coming?") reaches for comfort, and "help is on the way" is the exact sentence that can kill someone who would otherwise have left on their own. So the AI never writes status sentences. Templates do. A regex guard drops any AI acknowledgment that sounds like a promise while no driver has accepted, and a Claude grader measures what slips through. This follows the *Constitutional AI* idea (Bai et al., 2022): written principles plus a model that judges outputs against them. Because we can't train the model, the principles steer it through the prompt, and code enforces the one rule that must never break.
 
-**Evals** (`evals/`): 40 persona calls in English and Spanish run through `/agent/turn`. We report per-field accuracy (address, people, mobility, assistance), the share of correct corrections, implied-promise rate according to the grader, and latency p50/p95. Results go to `/system`.
+**Evals** (`evals/`): 40 persona calls in English and Spanish run through `/agent/turn`. We report per-field accuracy (address, people, mobility, assistance), the share of correct corrections, implied-promise rate according to the grader, and latency p50/p95. Results go to `evals/results.json`.
 
 ---
 
@@ -380,16 +367,16 @@ stateDiagram-v2
 
 **When it re-plans:** every 5 s while requests or offers are open, every 30 s otherwise, and immediately on a road closure or a correction that changes a need.
 
-**Impact comparison** (`api/sim/compare.py`): identical households, fire, and fleet, 50 seeds. We compare **today** (riders call 911 themselves, first come first served, nearest unit, one household per trip), **Way Out + greedy**. (OR-Tools is reported as not available.) We report the median and range of riders boarded at least 10 minutes before the fire; settings and results are in [`simulation.md`](simulation.md). It's labeled "simulated" everywhere.
+**Evacuation simulation** (`api/sim/evacuation.py`): one simulated fire night played forward with this planner; how it works and its limits are in [`simulation.md`](simulation.md). It's labeled "simulated" everywhere.
 
 ---
 
 ## 11. Hazard model
 
-- **Input:** NASA FIRMS VIIRS active-fire points (375 m) for the area, or the Pocket Fire timeline in `data/scenario.json` replayed on a fast clock.
+- **Input:** a scenario fire timeline (`data/scenario.json`, built from the real Pocket Fire record) replayed on a fast clock. Satellite fire points are not wired in.
 - **Spread:** each front point grows as an ellipse stretched downwind (Huygens' principle, the idea behind FARSITE). Rate of spread rises with wind speed. We march the front over a grid to get an arrival time per cell.
 - **Outputs:** `fireArrivalAt` for every home, `deadlineAt = arrival − 10 min`, and automatic `hazard` road closures when the front comes within 100 m of a road segment.
-- **Honesty:** the console says "scenario input, not a forecast." Satellite points are coarse and delayed, so we never claim the model predicts the fire at an individual house.
+- **Honesty:** the console says "scenario input, not a forecast." We never claim the model predicts the fire at an individual house.
 
 ---
 
@@ -400,7 +387,7 @@ stateDiagram-v2
 | A visitor's phone call, speech, interpretation, record, honesty guard | The other ~200 households (same agent, persona replies) |
 | Dispatcher approval, driver accept on a real phone, callback call | 7 of the 8 vehicles and their movement |
 | Road graph of Sedona / Oak Creek Canyon (OpenStreetMap) | The fire timeline (built from the real Pocket Fire record) |
-| Atomic accept, revoke, reassignment | The "today" baseline in the impact comparison |
+| Atomic accept, revoke, reassignment | The evacuation replay's results |
 
 ---
 
@@ -408,47 +395,22 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-  GH["GitHub<br/>feat/* → develop → staging → main"] --> GA[GitHub Actions<br/>lint · test · build image]
-  GA -->|SSH deploy| VU
-  GH -->|branch deploys| VC
-
-  subgraph VU[Vultr VM · Docker Compose]
-    CD[Caddy<br/>auto-HTTPS]
-    A1[api-dev]
-    A2[api-staging]
-    A3[api-prod]
-    CD --> A1 & A2 & A3
-  end
-
-  subgraph VC[Vercel]
-    W1[dev.domain ← develop]
-    W2[staging.domain ← staging]
-    W3[app.domain ← main]
-  end
-
-  subgraph AT[MongoDB Atlas cluster]
-    D1[(wayout_dev)]
-    D2[(wayout_staging)]
-    D3[(wayout_prod)]
-  end
-
-  A1 --> D1
-  A2 --> D2
-  A3 --> D3
-  W1 --> A1
-  W2 --> A2
-  W3 --> A3
+  GH["GitHub<br/>feat/* or fix/* → main"] --> GA[GitHub Actions<br/>lint · test · build]
+  GH -->|main| RD[Render<br/>API, Docker]
+  GH -->|main + previews| VC[Vercel<br/>web app]
+  RD --> AT[(MongoDB Atlas<br/>wayout_prod)]
+  VC --> RD
 ```
 
-| Env | Branch | Web | API | DB | Cartesia agent |
-|---|---|---|---|---|---|
-| Development | `develop` | `dev.<domain>` | `api-dev.<domain>` | `wayout_dev` | `wayout-dev` (test phones) |
-| Testing | `staging` | `staging.<domain>` | `api-staging.<domain>` | `wayout_staging` | `wayout-dev` |
-| Production | `main` | `app.<domain>` | `api.<domain>` | `wayout_prod` | `wayout-prod` |
+| Env | Branch | Web | API | DB |
+|---|---|---|---|---|
+| Local | any | `localhost:3000` | `localhost:8000` | local Docker MongoDB (`wayout_dev`) |
+| Preview | PR branches | Vercel preview URL | prod API | `wayout_prod` (previews use the prod API) |
+| Production | `main` | Vercel | Render (`render.yaml`) | `wayout_prod` |
 
 - `GET /health` returns `{env, version, gitSha}`. Check it after every deploy.
-- Secrets live in GitHub Environments and `/opt/wayout/<env>.env` on the VM, never in git.
-- Rollback: re-run the deploy for the previous image tag (`ghcr.io/<org>/wayout-api:<sha>`).
+- Secrets live in Render and Vercel environment settings, never in git. See [`MIGRATION.md`](MIGRATION.md).
+- Rollback: redeploy the previous commit from the Render and Vercel dashboards.
 
 ---
 
@@ -456,12 +418,11 @@ flowchart LR
 
 | What fails | What happens | How we see it |
 |---|---|---|
-| Gemini slow (> 2.5 s) or down | Claude Sonnet answers the same prompt | `fallback=true` on the turn, `/system` counter |
-| Both AIs down | The state machine re-asks with fixed wording. The call still moves forward on yes/no | Turn logged `interpreter=none` |
+| Claude slow or down | The rule parser answers the same turn | `fallback=true` on the turn |
+| Rule parser can't read it | The state machine re-asks with fixed wording. The call still moves forward on yes/no | Turn logged `interpreter=none` |
 | Cartesia call fails or no answer | Reach ladder: retry 2 min, retry 5 min, text, door-check | `reach` on the household, call-floor badge |
 | OR-Tools slow or crashes | The greedy plan is used | `plans.solver = greedy` |
 | WebSocket drops | Client reconnects and re-fetches over REST | Connection dot in the top bar |
-| FIRMS unavailable | Replay from `scenario.json` | "Scenario replay" chip on the map |
 | Two drivers accept at once | Exactly one wins. The other sees "Assignment changed" | Audit log `stale_accept_rejected` |
 | Duplicate callback | Unique key ignores it | Audit log entry |
 
@@ -469,7 +430,7 @@ flowchart LR
 
 ## 15. How this scales
 
-- **Calls:** voice agents are stateless per turn, so more calls means more Cartesia concurrency and more phone numbers (each number places 1 call per second). The API scales horizontally behind Caddy.
+- **Calls:** voice agents are stateless per turn, so more calls means more Cartesia concurrency and more phone numbers (each number places 1 call per second). The API scales horizontally behind Render's load balancer.
 - **Data:** one incident per zone document set. Shard by incident in a real deployment. Atlas change streams keep every screen in sync without polling.
 - **Solver:** one solver per zone, re-solving in seconds. Zones are independent, so they run in parallel.
 - **Agencies:** each agency runs its own instance on its own rider list. The dispatcher always approves, so the agency stays in control.

@@ -46,7 +46,7 @@ dropped, so they aren't re-raised.
 **S3. The kiosk can take over a real resident's household.**
 - **Where:** `api/routes/calls.py:82-134`.
 - **Problem:** `POST /calls/kiosk` doesn't check that the household is simulated. It replaces the phone with the caller's number, wipes the record, closes an unaccepted request, forces `realCalls` on and dials.
-- **Status:** PRODUCT-CLEANUP lists the kiosk as "public on purpose" and plans to switch `/try` off in prod. That plan covers it once done.
+- **Status:** closed. `POST /calls/kiosk` and `/try` were removed on `chore/remove-hackathon` (`test_the_kiosk_is_gone`).
 
 **S4. Already tracked in docs/PRODUCT-CLEANUP.md, and exploitable as configured in `render.yaml`.** Prompt 2 in docs/CLAUDE-CODE.md (`fix/lock-down-endpoints`) closes these:
 - `POST /calls/dial` with no auth places real calls (`api/routes/calls.py:146-154`).

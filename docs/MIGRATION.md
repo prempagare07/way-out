@@ -113,11 +113,9 @@ Then:
 2. In Render's environment:
    ```
    ANTHROPIC_API_KEY=<key>
-   ALLOW_PAID_MODELS=true
-   CLAUDE_FALLBACK_MODEL=claude-haiku-5-5
-   GEMINI_API_KEY=
+   CLAUDE_MODEL=claude-haiku-5-5
    ```
-   With no Gemini key, the interpreter goes Claude → rule parser (see `api/agent/interpreter.py`).
+   Live calls use Claude when the key is set, and the free rule parser when it isn't or Claude fails (see `api/agent/interpreter.py`). Stand-ins and evals always use the rule parser. `CLAUDE_FALLBACK_MODEL` is the older name for `CLAUDE_MODEL` and still works; `ALLOW_PAID_MODELS` and `GEMINI_API_KEY` are no longer read.
 3. Cost: Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens for prompts up to 100K tokens. One caller turn (about 2K tokens in, 200 out) costs about $0.0003, so 1,000 six-turn calls cost under $2.
 
 ### 6. Cartesia (voice and phone)
@@ -153,8 +151,7 @@ Then:
 ### No longer needed
 
 - **Vultr, SSH keys, Caddy, the VM scripts:** Render replaces them.
-- **Google Gemini:** optional free backup only.
-- **TinyFish, Tiger Data, NASA FIRMS (never wired in), AWS Bedrock.**
+- **Google Gemini, TinyFish, Tiger Data, NASA FIRMS, AWS Bedrock:** removed from the code.
 
 ## 3. Where each variable lives
 
@@ -167,7 +164,7 @@ Then:
 | `PUBLIC_API_URL` = your Render API URL | ✓ | | the voice agent calls back here |
 | `CORS_ORIGINS` = the Vercel URL (not `*`) | ✓ | | |
 | `ANTHROPIC_API_KEY` | ✓ secret | | |
-| `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | ✓ | | |
+| `CLAUDE_MODEL` | ✓ (in `render.yaml`) | | `claude-haiku-5-5` |
 | `CARTESIA_API_KEY` | ✓ secret | | |
 | `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | ✓ | | |
 | `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
@@ -176,7 +173,7 @@ Then:
 | `NEXT_PUBLIC_API_URL` | | ✓ | |
 | `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
 
-Remove `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL` (only the zone watcher uses it), `FIRMS_MAP_KEY`, `COUNTY_PAGE_URL`, `AWS_*`, `BEDROCK_*` and `GEMINI_*` from `.env.example` as part of the cleanup.
+The API no longer reads `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL`, `FIRMS_MAP_KEY`, `COUNTY_PAGE_URL`, `AWS_*`, `BEDROCK_*`, `GEMINI_*` or `ALLOW_PAID_MODELS`. Delete them from any `.env` or host settings that still have them.
 
 ## 4. Go-live order (each step says how you know it worked)
 

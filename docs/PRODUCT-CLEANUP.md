@@ -40,6 +40,8 @@ Steps:
 
 ## Phase 1: remove what only existed for the hackathon
 
+**Status: done** on `chore/remove-hackathon` (December 2026), plus the `/try` kiosk (`POST /calls/kiosk`, `web/app/try/`) and Gemini. Two differences from this table: fire detections are recomputed from the fire run rather than stored in Mongo (they're deterministic per run), and `docs/simulation.md` was rewritten to explain the simulation rather than dropped. The rows below are kept as the record.
+
 | Remove | Why it existed | Replace with |
 |---|---|---|
 | `web/app/results/` | the judges' results page | nothing (an internal ops dashboard later) |

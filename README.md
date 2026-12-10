@@ -115,7 +115,7 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | `/calls` | Dispatcher | Every live call, its transcript and record filling in, latency per turn |
 | `/driver` | Drivers (phone, PWA) | Offer cards → Accept/Decline → every rider + seats left → "Picked up". Addresses open in the map app. SOS (hold), man-down |
 | `/driver/fleet` | Dispatcher / demo | Every driver's screen on one page, with their notifications as they happen |
-| `/system` | Anyone | Under the hood: latency, honesty rate, dispatch vs. baseline (simulated), audit trail |
+| `/about` | Anyone | Why it exists, what it won't do, and how the simulation works |
 
 The UI follows the system theme (light or dark) and has a manual toggle. Anything simulated carries a "simulated" label.
 
