@@ -8,12 +8,12 @@ def not_yet(feature: str) -> HTTPException:
     return HTTPException(status.HTTP_501_NOT_IMPLEMENTED, f"not implemented yet: {feature}")
 
 
-# ── Try it: the visitor's own address ────────────────────────────────────────────
+# ── a volunteer's own address ─────────────────────────────────────────────────────
 VISITOR_MAX_MOVE_M = 2500.0  # the typed address must be near the house we picked for it (same street area)
 
 
 async def place_visitor(db, hh: dict, address: str | None, lon: float | None, lat: float | None) -> dict:
-    """Try it with a typed address: the picked house (the nearest one) moves to the visitor's real
+    """A volunteer's typed address: the picked house (the nearest one) moves to their real
     address, so the map, the call and the drivers all use it. → the updated household.
     Rejects an address far from that house (outside the warning zone)."""
     if not address or lon is None or lat is None:

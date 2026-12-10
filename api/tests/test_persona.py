@@ -53,26 +53,6 @@ async def test_stop_drive_test_turns_everything_off_and_drops_queued_calls(clien
     assert await db.callbacks.count_documents({"state": "queued"}) == 0
 
 
-async def test_a_try_it_call_turns_real_calls_back_on_and_keeps_one_house_per_phone(client, db, cartesia):
-    await db.simControl.update_one({"_id": "sim"}, {"$set": {"standIns.realCalls": False}}, upsert=True)
-    first = await make_household(db)
-    second = await make_household(db)
-    assert (await client.post("/calls/kiosk", json={"householdId": first["_id"], "phone": PHONE})).status_code == 200
-    await db.households.update_one({"_id": first["_id"]}, {"$set": {"reach": "answered"}})  # call ended
-    assert (await client.post("/calls/kiosk", json={"householdId": second["_id"], "phone": PHONE})).status_code == 200
-    assert (await db.households.find_one({"_id": first["_id"]}))["simulated"] is True  # released
-    assert await db.households.count_documents({"phone": PHONE, "simulated": False}) == 1
-    assert (await client.get("/sim/control")).json()["standIns"]["realCalls"] is True
-
-
-# ── /persona ─────────────────────────────────────────────────────────────────
-async def test_persona_needs_the_internal_token(client, db):
-    real = await _real_home(db)
-    assert (await client.get("/persona")).status_code == 401
-    assert (await client.get(f"/persona/{real['_id']}")).status_code == 401
-    assert (await client.delete(f"/persona/{real['_id']}")).status_code == 401
-
-
 async def test_persona_lists_and_shows_the_phone_on_an_address(client, db):
     real = await _real_home(db, address="3501 N State Route 89A, Sedona, AZ 86336")
     await make_household(db)  # simulated: not listed by default

@@ -1,9 +1,8 @@
 """The real person behind an address: who's attached to a house, and taking them off it.
 
-A house becomes "real" when someone claims it on Try it (POST /calls/kiosk): it gets their phone number and
-`simulated: false`, and it survives reseeds. `release()` undoes that: the house goes back to a simulated
-stand-in, its open ride request is closed, live offers are withdrawn and queued callbacks are dropped, so
-nobody calls that number about this house again.
+A house is "real" when it has a real person's phone number and `simulated: false`; it survives reseeds.
+`release()` undoes that: the house goes back to a simulated stand-in, its open ride request is closed,
+live offers are withdrawn and queued callbacks are dropped, so nobody calls that number about this house again.
 """
 
 from typing import Any

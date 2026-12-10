@@ -196,7 +196,7 @@ class VolunteerBody(BaseModel):
 
 @router.post("/volunteer")
 async def volunteer(body: VolunteerBody) -> dict:
-    """Try it → "I can drive": a neighbor car parked at the chosen house, driven from the driver app.
+    """ "I can drive": a neighbor car parked at the chosen house, driven from the driver app.
 
     One car per phone number (asking again moves it to the new house). Real, not simulated: stand-in
     drivers leave it alone, so offers wait for this person (and expire to the next driver if ignored)."""

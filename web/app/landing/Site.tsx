@@ -9,7 +9,6 @@ const LINKS = [
   { href: "/#how", label: "How it works" },
   { href: "/#product", label: "Product" },
   { href: "/about", label: "About" },
-  { href: "/try", label: "Try it" },
 ];
 
 export function SiteHeader({ dark = true }: { dark?: boolean }) {
@@ -64,7 +63,6 @@ export function SiteFooter() {
         <FooterCol
           title="Product"
           links={[
-            ["/try", "Try it"],
             ["/console", "Dispatch console"],
             ["/calls", "Call floor"],
             ["/driver", "Driver app"],

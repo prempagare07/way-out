@@ -8,7 +8,7 @@ pnpm lint && pnpm typecheck && pnpm build
 
 | Path | What |
 |---|---|
-| `/` | Kiosk: pick a house, enter a phone number, get called as that resident |
+| `/` | Landing page |
 | `/console` | Dispatcher map, requests, plan approval, closures, alerts |
 | `/driver` (PWA) | Offers, run, GPS, pickups, SOS, man-down (`app/driver/safety.ts`) |
 | `/calls` | Live calls, transcripts, records |

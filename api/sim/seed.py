@@ -214,7 +214,7 @@ def _priority(record: dict[str, Any], need: dict[str, Any]) -> float:
 
 
 async def reset(db: AsyncIOMotorDatabase) -> dict[str, int]:
-    """Delete the simulated world. Real households (simulated: false, e.g. a kiosk visitor's phone) stay."""
+    """Delete the simulated world. Real households (simulated: false) stay."""
     sim_hh = [h["_id"] async for h in db.households.find({"simulated": True}, {"_id": 1})]
     sim_rq = [r["_id"] async for r in db.requests.find({"householdId": {"$in": sim_hh}}, {"_id": 1})]
     sim_vh = [v["_id"] async for v in db.vehicles.find({"simulated": True}, {"_id": 1})]
@@ -303,7 +303,7 @@ async def seed(
     # The fire replay (api/hazard/fire.py) starts at this ignition time, so its front reaches each home
     # exactly at that home's fireArrivalAt below.
     ignited_at = now + timedelta(minutes=first_arrival_min - earliest)
-    # A home the kiosk handed to a visitor keeps its hh_sim_ id but is real now (simulated: false), so the
+    # A home that became real (simulated: false; the old kiosk did this) keeps its hh_sim_ id, so the
     # reset above leaves it alone. Never reuse an id that's still taken.
     taken = {h["_id"] async for h in db.households.find({"_id": {"$regex": "^hh_sim_"}}, {"_id": 1})}
     docs: list[dict[str, Any]] = []

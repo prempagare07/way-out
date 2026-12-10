@@ -136,7 +136,7 @@ class SimControl(BaseModel):
 @router.post("/control")
 async def control(body: SimControl) -> dict:
     """Toggle stand-ins. `approval`: proposals are approved automatically (stand-in dispatcher).
-    `realCalls`: false = the dialer and callbacks never ring real phones (Try-it visitors).
+    `realCalls`: false = the dialer and callbacks never ring real phones.
     `drivers`: simulated vehicles accept and drive their runs (api/sim/drivers.py). `voice`:
     stand-in residents. `speedup`: stand-in drivers move and board N× faster (demo)."""
     db = get_db()
@@ -211,7 +211,7 @@ async def drive_test(
 async def drive_test_stop() -> dict:
     """Stop the drive test: stand-in drivers and auto-approve off, normal speed, and nothing queued for a
     real phone gets called. Real calls stay off until you turn them back on (POST /sim/control
-    {standIns: {realCalls: true}}, or the console toggle); a Try-it call turns them back on by itself."""
+    {standIns: {realCalls: true}}, or the console toggle)."""
     db = get_db()
     now = utcnow()
     await db.simControl.update_one(

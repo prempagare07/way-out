@@ -3,12 +3,12 @@
 Phone numbers are private, so every route needs the internal token (Authorization: Bearer $INTERNAL_TOKEN)
 and nothing here is shown in the web app.
 
-GET    /persona                     real people: houses claimed on Try it + volunteer drivers
+GET    /persona                     real people: real households + volunteer drivers
 GET    /persona/{householdId}       the person and phone attached to one address (simulated or real)
 PATCH  /persona/{householdId}       change the address and/or the phone number
 DELETE /persona/{householdId}       take the person off the house: it goes back to a simulated stand-in,
                                     their ride request closes, offers end, queued callbacks are dropped
-DELETE /persona/volunteers/{vehicleId}   remove a Try-it volunteer car (and any offers to it)
+DELETE /persona/volunteers/{vehicleId}   remove a volunteer car (and any offers to it)
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -81,7 +81,7 @@ async def edit_person(household_id: str, body: PersonaPatch) -> dict:
             raise HTTPException(422, "phone must be a US number in E.164 (+1 and 10 digits)")
         changes["phone"] = body.phone
         if hh.get("simulated") is not False:
-            raise HTTPException(409, "this house is simulated; claim it on Try it before giving it a real phone")
+            raise HTTPException(409, "this house is simulated; only a real household can have a real phone")
     if not changes:
         raise HTTPException(422, "nothing to change: send address and/or phone")
     await db.households.update_one({"_id": household_id}, {"$set": {**changes, "updatedAt": utcnow()}})

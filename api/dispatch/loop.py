@@ -75,7 +75,7 @@ async def road_with_closures(db: AsyncIOMotorDatabase) -> Road | Grid:
 async def sim_control(db: AsyncIOMotorDatabase) -> dict[str, bool]:
     doc = await db.simControl.find_one({"_id": "sim"}) or {}
     # fireZones: the simulated fire moves zones READY → SET → GO (api/hazard/zones.py). On by default.
-    # realCalls: the dialer and callbacks may ring real phones (Try-it visitors). A drive test turns it off.
+    # realCalls: the dialer and callbacks may ring real phones. A drive test turns it off.
     return {
         "voice": False,
         "drivers": False,

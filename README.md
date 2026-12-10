@@ -110,7 +110,7 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 
 | Path | Who | What |
 |---|---|---|
-| `/` | Anyone | Try it: enter a phone number, tap a house, then either get called as that resident or join as a volunteer driver |
+| `/` | Anyone | The landing page: what Way Out does and how it works |
 | `/console` | Dispatcher | Live map (fire, homes by status, vehicles, routes, closures), requests by deadline, plan to approve, fleet, door-knock list, safety alerts |
 | `/calls` | Dispatcher | Every live call, its transcript and record filling in, latency per turn |
 | `/driver` | Drivers (phone, PWA) | Offer cards → Accept/Decline → every rider + seats left → "Picked up". Addresses open in the map app. SOS (hold), man-down |
@@ -158,7 +158,7 @@ way-out/
 │  ├─ sim/      (simulated households, drivers, road model, impact comparison)
 │  └─ tests/
 ├─ voice/                  ← Cartesia Line agent (thin client → /agent/turn)
-├─ web/                    ← Next.js app (kiosk, console, calls, driver, system, drill)
+├─ web/                    ← Next.js app (landing, console, calls, driver)
 ├─ evals/                  ← persona runs, honesty + accuracy results
 ├─ data/                   ← scenario.json, personas.json, population.md
 ├─ infra/                  ← local Mongo (docker-compose.local.yml) and the Render + local-dev runbook

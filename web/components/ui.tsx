@@ -37,7 +37,6 @@ const NAV = [
   { href: "/calls", label: "Calls" },
   { href: "/driver", label: "Driver" },
   { href: "/driver/fleet", label: "Fleet" },
-  { href: "/try", label: "Try it" },
 ];
 
 function NavPill({ className = "" }: { className?: string }) {

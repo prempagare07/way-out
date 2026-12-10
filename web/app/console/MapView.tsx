@@ -367,7 +367,7 @@ export default function MapView(p: MapViewProps) {
           : requestByHousehold[h.id]?.escalation
             ? ink
             : h.simulated === false
-              ? COLORS.vehicle // a real household (a kiosk visitor)
+              ? COLORS.vehicle // a real household
               : halo,
       getLineWidth: (h) =>
         h.id === p.selectedHouseholdId ? 3 : requestByHousehold[h.id]?.escalation || h.simulated === false ? 2 : 1,

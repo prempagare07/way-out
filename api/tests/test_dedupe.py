@@ -1,4 +1,4 @@
-"""Dedupe + kiosk."""
+"""Dedupe: two callers for the same home → one request."""
 
 import pytest
 
@@ -86,42 +86,3 @@ async def test_agent_turn_dedupes_automatically(db):
     await session.turn(db, "c_daughter", second["_id"], "no she can't leave")
     reqs = [r async for r in db.requests.find({})]
     assert len(reqs) == 2 and sum(1 for r in reqs if r["dupOf"] is None) == 1
-
-
-# ── kiosk ─────────────────────────────────────────────────────────────────────
-
-
-async def test_kiosk_turns_a_house_into_the_visitors_phone(client, db, cartesia):
-    hh = await make_household(db, record={"canLeave": "no", "peopleCount": 1}, role="needs_ride", reach="answered")
-    stand_in = await upsert_for_household(db, hh["_id"])
-    r = await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": "+14805551234"})
-    assert r.status_code == 200, r.text
-    assert cartesia == [("+14805551234", r.json()["callId"])]
-    stored = await db.households.find_one({"_id": hh["_id"]})
-    assert stored["simulated"] is False and stored["record"] == {} and stored["reach"] == "ringing"
-    assert stored["standInPhone"] == "+15550000000"
-    assert (await db.requests.find_one({"_id": stand_in["_id"]}))["status"] == "closed"
-    log = await db.auditLog.find_one({"kind": "kiosk_claim"})
-    assert "+1480" not in str(log)  # no phone numbers in the audit log
-
-
-async def test_kiosk_rejects_bad_input(client, db, cartesia):
-    hh = await make_household(db)
-    assert (
-        await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": "4805551234"})
-    ).status_code == 422
-    assert (await client.post("/calls/kiosk", json={"householdId": "hh_x", "phone": "+14805551234"})).status_code == 404
-
-
-async def test_kiosk_without_a_phone_line_changes_nothing(client, db):
-    hh = await make_household(db)
-    r = await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": "+14805551234"})
-    assert r.status_code == 503
-    assert (await db.households.find_one({"_id": hh["_id"]}))["simulated"] is True
-
-
-async def test_kiosk_is_rate_limited(client, db, cartesia):
-    for i in range(7):
-        hh = await make_household(db)
-        r = await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": f"+1480555{i:04d}"})
-    assert r.status_code == 429

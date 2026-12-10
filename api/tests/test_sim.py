@@ -143,8 +143,8 @@ async def test_hazards_returns_every_static_map_layer(client, db):
     assert all(z["polygon"]["type"] == "Polygon" for z in body["zones"]) and len(body["zones"]) == 2
 
 
-async def test_reseed_after_the_kiosk_claimed_a_seeded_home(db):
-    """The kiosk turns hh_sim_050 into a visitor's real household (same id, simulated: false). Reseeding
+async def test_reseed_keeps_a_seeded_home_that_became_real(db):
+    """hh_sim_050 became a real household (same id, simulated: false), as the old kiosk did. Reseeding
     must keep it and still build the whole world (it used to die on the duplicate id at home #51)."""
     await seed.seed(db, homes=200)
     await db.households.update_one({"_id": "hh_sim_050"}, {"$set": {"simulated": False, "phone": "+15551230000"}})
