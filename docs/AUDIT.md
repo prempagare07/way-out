@@ -148,6 +148,7 @@ Small branches in order, each stacked on the one before. Each runs `verify` befo
 3. **`fix/dep-advisories` (S5, S8).**
    - pnpm `overrides` for `postcss>=8.5.23`, `cross-spawn>=7.1.1` and `minimatch>=11.0.8`, then `pnpm audit` clean, plus lint, typecheck and build.
    - `usedforsecurity=False` on the two SHA1 calls.
+   - Remove the three `pnpm.overrides` in `web/package.json` after the `next` / `eslint-config-next` 16 upgrade (its own `feat/` branch). Drop them one at a time and run `pnpm audit` after each, because the new `@typescript-eslint` may still want vulnerable `minimatch` 10. `engines.node >=20` is there because `minimatch` 11 needs Node 20+. Later, `chore/ci-audit`: run `pnpm audit` and `pip-audit` in CI (non-blocking or weekly, with S6 ignored by id), so the next advisory isn't caught by hand.
    - S6 is accepted with the reason above. S7 is your machine.
 4. **Not in this audit's branches (S3, S4, S10, S11):** they're Prompt 2 (`fix/lock-down-endpoints`) and PRODUCT-CLEANUP Phase 2. Add `/requests/{id}/close|escalate`, S10 and S11 to that prompt's list.
 5. **`chore/dead-code` (D2):** drop the 12 needless `export`s in `web/`.

@@ -3,6 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "predev": "node scripts/copy-maplibre-worker.mjs",
     "prebuild": "node scripts/copy-maplibre-worker.mjs",
@@ -35,5 +38,12 @@
     "eslint-config-next": "^15.5.29",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "postcss@<8.5.23": "^8.5.23",
+      "cross-spawn@<7.1.1": "^7.1.1",
+      "minimatch@10": "^11.0.8"
+    }
   }
 }

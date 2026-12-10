@@ -108,7 +108,7 @@ def persona_for(hh: dict[str, Any]) -> dict[str, Any]:
         if p.get("id") == pid:
             return p
     # No persona link (e.g. a home added by hand): pick one deterministically from the household id.
-    h = int(hashlib.sha1(hh["_id"].encode()).hexdigest(), 16)
+    h = int(hashlib.sha1(hh["_id"].encode(), usedforsecurity=False).hexdigest(), 16)
     return personas[h % len(personas)]
 
 

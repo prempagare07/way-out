@@ -167,7 +167,7 @@ async def _cartesia_call(hh: dict[str, Any], call_id: str, call_type: str = "out
 
 def _roll(household_id: str, salt: str) -> float:
     """Deterministic 0..1 per household (same seed → same demo)."""
-    return int(hashlib.sha1(f"{household_id}:{salt}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return int(hashlib.sha1(f"{household_id}:{salt}".encode(), usedforsecurity=False).hexdigest()[:8], 16) / 0xFFFFFFFF
 
 
 async def _standin(db: AsyncIOMotorDatabase, hh: dict[str, Any], call_id: str, attempt: int) -> None:
