@@ -1,0 +1,47 @@
+# Render Blueprint for Way Out: one Docker web service running the API with the phone agent at /voice.
+# Setup and the value of each variable: docs/MIGRATION.md §2 and §3; runbook: infra/README.md.
+services:
+  - type: web
+    name: wayout-api
+    runtime: docker
+    plan: free # Starter before real residents depend on it (Free sleeps after 15 idle minutes)
+    region: oregon # next to the Atlas cluster in AWS us-west-2
+    branch: main
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # deploy a push to main only once CI passes
+    buildFilter:
+      paths:
+        - api/**
+        - data/**
+        - voice/**
+        - render.yaml
+    envVars:
+      - key: ENV
+        value: prod
+      - key: VOICE_MOUNT
+        value: "true"
+      - key: ALLOW_PAID_MODELS
+        value: "true"
+      - key: CLAUDE_FALLBACK_MODEL
+        value: claude-haiku-5-5
+      # Set in the Dashboard when the Blueprint is created (sync: false = never stored here).
+      - key: MONGODB_URI
+        sync: false
+      - key: INTERNAL_TOKEN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CARTESIA_API_KEY
+        sync: false
+      - key: CARTESIA_AGENT_ID
+        sync: false
+      - key: CARTESIA_FROM_NUMBER_ID
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEFAULT_HOUSEHOLD_ID
+        sync: false

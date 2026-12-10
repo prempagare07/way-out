@@ -1,82 +1,52 @@
-# infra/ — VM + Caddy + three API environments
+# Infra runbook: Render (prod) and local dev
 
-## Go-live checklist
+Two environments only: **local dev** on your laptop and **prod** on Render. The web app is on Vercel, and
+its preview deployments are the "staging". Accounts, costs and where each variable lives: docs/MIGRATION.md.
 
-Do these in order. Each line says how you know it worked.
-
-1. **Atlas**: one M0 cluster → Database Access: a user → Network Access: `0.0.0.0/0` → Connect → copy the
-   `mongodb+srv://...` URI. The three databases (`wayout_dev`, `wayout_staging`, `wayout_prod`) are created
-   on first write; `ENV` picks which one.
-2. **secrets.env** on your laptop: copy `.env.example`, fill in `MONGODB_URI`, `INTERNAL_TOKEN` (`openssl rand -hex 24`)
-   and whatever keys you have (Gemini, Anthropic, Cartesia, FIRMS, TinyFish). Never commit it.
-3. **VM** (Vultr or any host): Ubuntu 24.04, 2 vCPU / 4 GB, your SSH key. Then:
-   ```bash
-   scp infra/bootstrap-vm.sh secrets.env root@<VM_IP>:/tmp/
-   ssh root@<VM_IP> 'bash /tmp/bootstrap-vm.sh <domain> /tmp/secrets.env'
-   ```
-   Installs Docker, opens 22/80/443, writes `/opt/wayout/.env` and `dev|staging|prod.env` (mode 600).
-4. **DNS** (registrar or Cloudflare, proxy **off**): A records `api-dev`, `api-staging`, `api` → VM IP.
-   `dig +short api-dev.<domain>` returns the IP. (Without a domain, `<ip>.sslip.io` names work.)
-5. **GitHub secrets**: make a deploy key just for CI: `ssh-keygen -t ed25519 -f wayout_deploy -N ''`, append
-   `wayout_deploy.pub` to the VM's `~/.ssh/authorized_keys`. Repo → Settings → Secrets → Actions →
-   **repository** secrets `VULTR_HOST` (IP), `VULTR_USER` (`root`), `VULTR_SSH_KEY` (contents of `wayout_deploy`).
-   Repository secrets reach all three Environments, so you add them once. Then delete the local private key copy.
-6. **First deploy**: Actions → **deploy** → Run workflow → `dev` (or push to `develop`). Green run, then
-   `curl https://api-dev.<domain>/health` shows `"env":"dev"` and the sha. Repeat for `staging` and `prod`.
-7. **Vercel**: Add project → this repo → Root Directory `web`. Production branch `main`.
-   Env var `NEXT_PUBLIC_API_URL`: Production = `https://api.<domain>`; Preview for branch `develop` =
-   `https://api-dev.<domain>`; Preview for branch `staging` = `https://api-staging.<domain>`.
-   Optional domains: `app.<domain>` → production, `dev.<domain>` → branch `develop`, `staging.<domain>` → branch
-   `staging` (CNAME each to `cname.vercel-dns.com`).
-8. **Check everything**: `uv run --project api python scripts/smoke.py --domain <domain>` → all three envs green.
-9. **Release**: PR `develop → staging` and merge it, then PR `staging → main` (`scripts/release.sh` does both).
-
-## What bootstrap-vm.sh does (by hand, if you prefer)
+## Local dev
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-sudo mkdir -p /opt/wayout && sudo chown $USER /opt/wayout
-cd /opt/wayout
-cat > .env <<'X'
-DOMAIN=<your-domain>
-API_IMAGE=ghcr.io/<owner>/wayout-api
-X
-# one secrets file per env, copied from .env.example (ENV is set by compose)
-nano dev.env staging.env prod.env
+docker compose -f infra/docker-compose.local.yml up -d    # MongoDB as a replica set (change streams for /live)
+export MONGODB_URI="mongodb://localhost:27017/?directConnection=true"
+uv sync --project api && uv run --project api uvicorn api.main:app --reload --port 8000   # :8000/docs
+cd web && pnpm i && pnpm dev                              # :3000, NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-## GitHub Environments (`dev`, `staging`, `production`)
+Add `VOICE_MOUNT=true` to the API command to serve the phone agent at `/voice` (`curl localhost:8000/voice/status`).
+Keep the 6,000-home simulations local, never on the free Atlas cluster.
 
-The deploy job runs in the Environment for its branch. `VULTR_HOST`, `VULTR_USER`, `VULTR_SSH_KEY` can live
-in each Environment or once as repository secrets (simplest, one VM). The deploy job logs the VM into GHCR
-with the workflow's token, so the image can stay private.
+Build and run the production image exactly as Render does:
 
-## MongoDB on the VM (dev and staging)
-
-Atlas M0 caps us at about 100 operations a second and every call crosses the internet, so a 6,000-home
-seed and census crawled. The compose file now runs `mongo` (MongoDB 7, single-node replica set, private,
-0.5 GB cache) next to the APIs. An env uses it only when its env file says so.
-
-Switch from your phone: GitHub → Actions → **vm-mongo** → Run workflow → env `dev`, database `vm`
-(`atlas` switches back; it also seeds the default world). Or by hand, on the VM:
 ```bash
-cd /opt/wayout
-docker compose up -d --wait mongo                      # first start also runs rs.initiate
-sed -i 's|^MONGODB_URI=.*|MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0|' dev.env staging.env
-docker compose up -d api-dev api-staging               # restart with the new URI
-curl https://api-dev.<domain>/health                   # ok:true
+docker build -f api/Dockerfile --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t wayout-api .
+docker run --rm -e PORT=10000 -e VOICE_MOUNT=true -p 10000:10000 wayout-api
+curl localhost:10000/health          # {"ok":true,"env":"dev",...}; MONGODB_URI is needed for real requests
 ```
-Then open the console and press **Seed** (the new database starts empty). Undo = put the Atlas URI back in
-the env file and `docker compose up -d api-dev`.
 
-- No published port: nothing outside the VM can reach it. To look inside:
-  `docker compose exec mongo mongosh wayout_dev`.
-- Data lives in the `mongo_data` volume and survives redeploys. It is not backed up; the data is simulated.
-- prod.env keeps its Atlas URI until the team decides (Atlas is what the MongoDB prize asks about).
+## Prod: Render service `wayout-api`
 
-## Deploy / rollback
+- Defined in `render.yaml` (one Docker web service, built from the repo root with `api/Dockerfile`). It deploys
+  on each push to `main` once CI passes, and only when `api/`, `data/`, `voice/` or `render.yaml` change.
+- First setup: Render → **New → Blueprint** → the repo. Fill in every `sync: false` variable when asked
+  (docs/MIGRATION.md §3). Later changes to those values go in the Dashboard → `wayout-api` → Environment.
+- Version: `/health` shows `gitSha` from Render's `RENDER_GIT_COMMIT`.
+- Phone agent: `https://<api-url>/voice`. Point Cartesia at it with `cartesia connect --url https://<api-url>/voice`.
 
-Merging to `develop` / `staging` / `main` deploys `api-dev` / `api-staging` / `api-prod`.
-Rollback: Actions → **deploy** → Run workflow → pick env + an older image tag (a git sha).
+Check a deploy:
 
-Check: `curl https://api-dev.<domain>/health` → `{"ok":true,"env":"dev","gitSha":"..."}`
+```bash
+curl https://<api-url>/health          # "env":"prod" and the commit sha
+curl https://<api-url>/voice/status    # {"status":"ok",...}
+uv run --project api python scripts/smoke.py --base https://<api-url> --env prod
+```
+
+### Free plan caveats
+
+- Sleeps after 15 idle minutes; the first request then takes up to a minute. While asleep, `/live`, the
+  background workers and incoming calls all stop. Wake it before a test call.
+- 512 MB of RAM; the disk is wiped on each deploy (data lives in Atlas).
+- Before real residents depend on it: Dashboard → `wayout-api` → Instance type → **Starter** ($7/mo, never sleeps).
+
+### Roll back
+
+Dashboard → `wayout-api` → Events → pick the last good deploy → **Rollback**.

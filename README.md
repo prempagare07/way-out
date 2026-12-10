@@ -104,8 +104,8 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | Database | MongoDB Atlas: geo queries, Vector Search (duplicate calls), change streams (`/live`) |
 | Zone watcher | TinyFish fetch of county Ready / Set / Go pages |
 | Web | Next.js 15, Tailwind 4, Zustand, MapLibre GL + react-map-gl + deck.gl, OpenFreeMap tiles (light/dark) — `web/` |
-| Hosting | API: Docker on a Vultr VM behind Caddy (dev / staging / prod containers). Web: Vercel |
-| CI/CD | GitHub Actions: lint + tests on every PR; image to GHCR and SSH deploy per branch |
+| Hosting | API + phone agent (`/voice`): one Docker web service on Render (`render.yaml`). Web: Vercel |
+| CI/CD | GitHub Actions: lint + tests on every PR. Render and Vercel deploy on push to `main` |
 
 ## Screens
 
@@ -137,12 +137,12 @@ The UI follows the system theme (light or dark) and has a manual toggle. Anythin
 
 | Env | Branch | Web | API | Database |
 |---|---|---|---|---|
-| Development | `develop` | Vercel (branch deploy) | `api-dev` container | Atlas `wayout_dev` |
-| Staging | `staging` | Vercel (branch deploy) | `api-staging` container | Atlas `wayout_staging` |
-| Production | `main` | Vercel (production) | `api` container | Atlas `wayout_prod` |
+| Local dev | any | `pnpm dev` | `uvicorn` on your laptop | Docker Mongo `wayout_dev` |
+| Preview | PR branches | Vercel preview | the prod API | n/a |
+| Production | `main` | Vercel (production) | Render `wayout-api` | Atlas `wayout_prod` |
 
-- Work happens on `feat/<slug>` or `fix/<slug>` → PR into `develop`. CI runs lint + tests on every PR.
-- Releases are PRs `develop → staging`, then `staging → main`. A merge deploys that environment.
+- Work happens on `feat/<slug>` or `fix/<slug>` → PR into `main`. CI runs lint + tests on every PR.
+- A merge to `main` deploys: Render rebuilds the API, Vercel the web app.
 - `GET /health` returns `{env, version, gitSha}`.
 - Details: [`CONTRIBUTING.md`](CONTRIBUTING.md), [`infra/README.md`](infra/README.md). Rules for coding agents: [`AGENTS.md`](AGENTS.md).
 
@@ -165,8 +165,9 @@ way-out/
 ├─ web/                    ← Next.js app (kiosk, console, calls, driver, system, drill)
 ├─ evals/                  ← persona runs, honesty + accuracy results
 ├─ data/                   ← scenario.json, personas.json, population.md, sim-results.json, eval-results.json
-├─ infra/                  ← docker-compose, Caddyfile, VM bootstrap and deploy scripts
-└─ .github/workflows/      ← ci.yml, deploy.yml
+├─ infra/                  ← local Mongo (docker-compose.local.yml) and the Render + local-dev runbook
+├─ render.yaml             ← Render Blueprint: the wayout-api web service
+└─ .github/workflows/      ← ci.yml
 ```
 
 ## Run it locally
@@ -183,8 +184,8 @@ cd api && uv run ruff check . && uv run ruff format --check . && uv run pytest -
 cd web && pnpm i && pnpm dev     # http://localhost:3000, NEXT_PUBLIC_API_URL=http://localhost:8000
 # Seed the scenario + simulated households and vehicles
 curl -X POST "localhost:8000/sim/seed?scenario=pocket-fire"
-# Voice agent (Cartesia Line)
-cd voice && uv sync && cartesia deploy
+# Voice agent (Cartesia Line), served by the API at /voice
+VOICE_MOUNT=true uv run --project api uvicorn api.main:app --port 8000   # then curl localhost:8000/voice/status
 ```
 
 Endpoints that aren't built yet return **501** `not implemented yet`.
@@ -197,12 +198,11 @@ All configuration comes from environment variables; see [`.env.example`](.env.ex
 |---|---|
 | `ENV` | `dev` / `staging` / `prod`; picks the database name |
 | `MONGODB_URI` | Atlas or local replica set |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Interpreter |
-| `CLAUDE_PROVIDER`, `ANTHROPIC_API_KEY` or `AWS_*` | Claude fallback (Anthropic API or Bedrock) |
+| `ANTHROPIC_API_KEY`, `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
 | `CARTESIA_API_KEY`, `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | Outbound calls |
-| `TINYFISH_API_KEY`, `COUNTY_PAGE_URL`, `PUBLIC_WEB_URL` | Zone watcher |
+| `VOICE_MOUNT`, `PUBLIC_API_URL`, `DEFAULT_HOUSEHOLD_ID` | Phone agent at `/voice` |
 | `INTERNAL_TOKEN` | Shared secret between the voice agent and the API |
 | `NEXT_PUBLIC_API_URL` | Web → API base URL |
 | `CORS_ORIGINS` | Allowed web origins |
 
-**Never commit `.env`.** Secrets live in GitHub Environments and in the server's env files.
+**Never commit `.env`.** Secrets live in Render (API) and Vercel (web). See [`docs/MIGRATION.md`](docs/MIGRATION.md) §3.

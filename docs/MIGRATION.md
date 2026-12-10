@@ -171,6 +171,7 @@ Then:
 | `CARTESIA_API_KEY` | ✓ secret | | |
 | `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | ✓ | | |
 | `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
+| `VOICE_MOUNT=true` | ✓ (in `render.yaml`) | | serves the phone agent at `/voice` |
 | `NEXT_PUBLIC_API_URL` | | ✓ | |
 | `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
 
