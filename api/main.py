@@ -51,8 +51,9 @@ ROUTERS = [
     vehicles,
     roads,
     hazards,
-    sim,
 ]
+# The simulator can replace the whole world, so prod never serves it.
+DEV_ROUTERS = [sim]
 
 
 @asynccontextmanager
@@ -109,7 +110,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in ROUTERS:
+    for module in ROUTERS + (DEV_ROUTERS if s.env != "prod" else []):
         app.include_router(module.router)
     if s.voice_mount:
         from api import voice_mount  # imports the Cartesia SDK only when the phone agent is served here

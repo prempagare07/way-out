@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 
 from api import callbacks
+from api.core.config import get_settings
 from api.core.util import utcnow
 from api.live import LiveHub, events_for_change
 from api.tests.factories import AUTH, make_household, make_request
@@ -153,3 +154,26 @@ async def test_the_kiosk_is_gone(client, db):
     r = await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": "+14805550000"})
     assert r.status_code in (404, 405)
     assert (await db.households.find_one({"_id": hh["_id"]}))["phone"] == "+14805551234"
+
+
+async def test_prod_has_no_sim_routes(db, monkeypatch):
+    """The simulator can replace the world; prod never serves it."""
+    from httpx import ASGITransport, AsyncClient
+
+    from api.main import create_app
+
+    s = get_settings()
+    monkeypatch.setattr(s, "env", "prod")
+    monkeypatch.setattr(s, "cors_origins", "https://a.example.test")
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        assert (await c.post("/sim/seed")).status_code == 404
+        assert (await c.get("/sim/evacuation")).status_code == 404
+        assert (await c.post("/sim/drive-test")).status_code == 404
+        assert (await c.get("/sim/control")).status_code == 404
+        health = await c.get("/health")
+        assert health.status_code == 200 and health.json()["env"] == "prod"
+        assert (await c.get("/households")).status_code == 200
+
+
+async def test_dev_keeps_sim_routes(client):
+    assert (await client.get("/sim/control")).status_code != 404
