@@ -85,7 +85,6 @@ export function SiteFooter() {
             ["/about", "About Way Out"],
             ["/about#team", "Team"],
             ["/about#data", "Data & simulation"],
-            ["/drill", "Drill page (demo)"],
           ]}
         />
       </div>

@@ -137,3 +137,11 @@ def test_tests_never_read_a_developers_env_file(tmp_path, monkeypatch):
 
 async def test_pitch_endpoints_are_gone(client):
     assert (await client.get("/system/metrics")).status_code == 404
+
+
+async def test_drill_and_county_check_are_gone(client, db):
+    zone = "/zones/zone_oak_creek_14"
+    assert (await client.get(f"{zone}/drill")).status_code == 404
+    assert (await client.post(f"{zone}/drill", json={"status": "set"}, headers=AUTH)).status_code == 404
+    assert (await client.post(f"{zone}/drill/watch", json={}, headers=AUTH)).status_code == 404
+    assert (await client.post("/zones/county-check", headers=AUTH)).status_code == 404

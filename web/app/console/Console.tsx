@@ -280,7 +280,7 @@ export function Console() {
   );
   // Zone outlines follow the fire on the map: neutral until the fire touches a zone, amber once it does,
   // red once it reaches the zone's homes (live, or as of the replay time when scrubbing). An evacuation order
-  // given before the fire gets there (TinyFish, a dispatcher) shows in the zone chips, not as a red outline.
+  // given before the fire gets there (a county alert feed, a dispatcher) shows in the zone chips, not as a red outline.
   const mapZones = useMemo(() => {
     if (!fireView?.zones) return zones;
     const lv = Object.fromEntries(fireView.zones.map((z) => [z.zoneId, z.level]));

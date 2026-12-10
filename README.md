@@ -102,7 +102,6 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | Interpretation | Gemini Flash (JSON schema output), Claude as fallback (Anthropic API or Amazon Bedrock) |
 | API | Python 3.12, FastAPI, Motor — `api/` |
 | Database | MongoDB Atlas: geo queries, Vector Search (duplicate calls), change streams (`/live`) |
-| Zone watcher | TinyFish fetch of county Ready / Set / Go pages |
 | Web | Next.js 15, Tailwind 4, Zustand, MapLibre GL + react-map-gl + deck.gl, OpenFreeMap tiles (light/dark) — `web/` |
 | Hosting | API + phone agent (`/voice`): one Docker web service on Render (`render.yaml`). Web: Vercel |
 | CI/CD | GitHub Actions: lint + tests on every PR. Render and Vercel deploy on push to `main` |
@@ -117,7 +116,6 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | `/driver` | Drivers (phone, PWA) | Offer cards → Accept/Decline → every rider + seats left → "Picked up". Addresses open in the map app. SOS (hold), man-down |
 | `/driver/fleet` | Dispatcher / demo | Every driver's screen on one page, with their notifications as they happen |
 | `/system` | Anyone | Under the hood: latency, honesty rate, dispatch vs. baseline (simulated), audit trail |
-| `/drill` | Testing | A clearly labeled Way Out drill page with a test zone's Ready / Set / Go status, read by the zone watcher. Never styled as a county site |
 
 The UI follows the system theme (light or dark) and has a manual toggle. Anything simulated carries a "simulated" label.
 

@@ -4,8 +4,8 @@
 Both moments come from the same elliptical spread model the map draws and the homes' deadlines use
 (api/sim/seed.fire_minutes), so the zone changes exactly when the drawn fire gets there.
 
-Status only moves forward, so the fire never undoes a SET/GO from TinyFish or a dispatcher, and never
-touches a zone marked CLEAR. Changes go through zonewatch.set_zone_status (audit log, dialer) with
+Status only moves forward, so the fire never undoes a SET/GO from the webhook or a dispatcher, and never
+touches a zone marked CLEAR. Changes go through set_zone_status (audit log, dialer) with
 `source: "fire"`. Simulated zones only; off with simControl `standIns.fireZones = false`.
 """
 
@@ -17,7 +17,7 @@ from typing import Any
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from api.agent import zonewatch
+from api import audit
 from api.core.util import utcnow
 from api.dispatch.loop import sim_control
 from api.hazard import spread
@@ -27,6 +27,26 @@ from api.sim.geo import meters
 from api.sim.seed import fire_minutes
 
 log = logging.getLogger(__name__)
+
+
+async def set_zone_status(
+    db: AsyncIOMotorDatabase, zone_id: str, status: str, *, source: str, source_url: str | None
+) -> dict[str, Any] | None:
+    """The one place a zone's status changes (the webhook, the fire). The dialer reacts to set/go."""
+    prev = await db.zones.find_one({"_id": zone_id})
+    await db.zones.update_one(
+        {"_id": zone_id},
+        {
+            "$set": {"status": status, "sourceUrl": source_url, "source": source, "updatedAt": utcnow()},
+            "$setOnInsert": {"name": zone_id, "county": ""},
+        },
+        upsert=True,
+    )
+    before = prev.get("status") if prev else None
+    if before != status:
+        await audit.log(db, "zone_status", f"{before} → {status}", zoneId=zone_id, source=source)
+    return await db.zones.find_one({"_id": zone_id})
+
 
 TICK_S = 10
 EDGE_STEP_M = 50  # check the zone outline every 50 m for the first touch
@@ -137,7 +157,7 @@ async def tick(db: AsyncIOMotorDatabase, now: datetime | None = None) -> list[tu
         current = zone.get("status", "ready")
         if current not in RANK or RANK[z["level"]] <= RANK[current]:
             continue  # forward only; CLEAR is left alone
-        await zonewatch.set_zone_status(db, z["zoneId"], z["level"], source="fire", source_url=None)
+        await set_zone_status(db, z["zoneId"], z["level"], source="fire", source_url=None)
         changes.append((z["zoneId"], z["level"]))
         log.info("fire moved %s %s → %s", z["zoneId"], current, z["level"])
     return changes
