@@ -232,15 +232,10 @@ async def interpret(
     """Claude (when ANTHROPIC_API_KEY is set) → rules. Never raises. `use_models=False` goes straight to the
     free rules (stand-in calls and evals, so simulated homes never run up a model bill)."""
     t0 = time.perf_counter()
-    if not use_models:
-        result = rules(text, goal=goal, language=language)
-        result.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return result
-    s = get_settings()
-    prompt = build_prompt(text, stage, goal, record, recent)
     result: Interp | None = None
     fallback = False
-    if s.anthropic_api_key:
+    if use_models and get_settings().anthropic_api_key:
+        prompt = build_prompt(text, stage, goal, record, recent)
         try:
             data = await asyncio.wait_for(_claude(prompt, _client()), timeout=CLAUDE_TIMEOUT_S)
             result = from_json(data, "claude")

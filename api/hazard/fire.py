@@ -65,7 +65,6 @@ async def view(db: AsyncIOMotorDatabase, at: datetime) -> dict[str, Any]:
     run = run_from_doc(doc)
     at = _utc(at)
 
-    source = "model"
     dets = [(d.time, d.lon, d.lat, d.frp) for d in _detections(run) if d.time <= at]
     acc: dict[datetime, list[float]] = {}
     for t, _, _, frp in dets:
@@ -88,7 +87,7 @@ async def view(db: AsyncIOMotorDatabase, at: datetime) -> dict[str, Any]:
             "scenario": run.scenario,
             "label": LABEL,
             "simulated": True,
-            "source": source,
+            "source": "model",
             "ignition": list(run.ignition),
             "ignitedAt": run.ignited_at,
             "endsAt": run.ignited_at + timedelta(hours=spread.REPLAY_HOURS),
