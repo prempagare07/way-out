@@ -14,7 +14,6 @@ pnpm lint && pnpm typecheck && pnpm build
 | `/calls` | Live calls, transcripts, records |
 | `/system` | Metrics, evals, simulated dispatch comparison, audit log |
 | `/drill` | Labeled drill page for the zone watcher (never styled as a county site) |
-| `/report` | Photo hazard reports (placeholder) |
 
 - `lib/api.ts`: REST client for CONTRACT §2.
 - `lib/live.ts`: one `/live` socket → Zustand store per collection, reconnect with backoff + REST resync.

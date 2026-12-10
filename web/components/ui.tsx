@@ -35,11 +35,9 @@ export function Wordmark({ href = "/" }: { href?: string }) {
 const NAV = [
   { href: "/console", label: "Console" },
   { href: "/calls", label: "Calls" },
-  { href: "/system", label: "System" },
   { href: "/driver", label: "Driver" },
   { href: "/driver/fleet", label: "Fleet" },
   { href: "/drill", label: "Drill" },
-  { href: "/results", label: "Results" },
   { href: "/try", label: "Try it" },
 ];
 

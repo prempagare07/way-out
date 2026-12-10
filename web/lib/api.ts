@@ -154,7 +154,6 @@ export const api = {
       { solver },
     ),
   // system page
-  systemMetrics: () => call<SystemMetrics>("GET", "/system/metrics"),
   // kiosk: this house becomes the visitor's phone, then we call it
   // `place`: the visitor's own address (geocoded in the browser); the picked house moves there
   kiosk: (householdId: string, phone: string, place?: Place | null) =>
@@ -213,26 +212,6 @@ export type EvalSummary = {
   latencyMs: Latency;
   interpreters: string[];
 };
-export type SystemMetrics = {
-  live: {
-    calls: number;
-    latencyMs: { realPhone: Latency; standIns: Latency };
-    interpreter: Record<string, number>;
-    fallbacks: number;
-    acks: { proposed: number; blocked: number };
-  };
-  evals: {
-    generatedAt: string;
-    interpreterConfigured: string;
-    simulated: boolean;
-    modes: Record<"script" | "answers", { summary: EvalSummary }>;
-    judge: { model: string; agentLinesJudged: number; impliedPromises: number } | null;
-  } | null;
-  dispatch: Record<string, unknown> | null;
-  census: { reach: Record<string, number>; openRequests: Record<string, number>; duplicatesMerged: number };
-  audit: { id: string; kind: string; message: string; at: string }[];
-};
-
 export type HouseholdRecord = {
   canLeave?: "yes" | "no" | "unsure";
   peopleCount?: number;

@@ -118,7 +118,6 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | `/driver/fleet` | Dispatcher / demo | Every driver's screen on one page, with their notifications as they happen |
 | `/system` | Anyone | Under the hood: latency, honesty rate, dispatch vs. baseline (simulated), audit trail |
 | `/drill` | Testing | A clearly labeled Way Out drill page with a test zone's Ready / Set / Go status, read by the zone watcher. Never styled as a county site |
-| `/report` | Anyone | Photo hazard reports (not built yet) |
 
 The UI follows the system theme (light or dark) and has a manual toggle. Anything simulated carries a "simulated" label.
 
@@ -131,7 +130,6 @@ The UI follows the system theme (light or dark) and has a manual toggle. Anythin
 | Duplicate calls | Embeddings + Atlas Vector Search, then a rule check (same address ±50 m) | `api/agent/dedupe.py` |
 | Don't promise rescue | Status templates in code + an honesty guard on every agent line; evals over 40 personas | `api/agent/templates.py`, `api/agent/honesty.py`, `evals/` |
 | Man-down | Impact above a threshold *g* (DeviceMotion), then 10 s stillness → "Are you OK?" → 20 s → MAN DOWN | `web/app/driver/safety.ts` |
-| Impact estimate | Same simulated homes, fire and fleet run as a 911 queue vs. Way Out dispatch | `api/sim/compare.py`, [`docs/simulation.md`](docs/simulation.md) |
 
 ## Environments, branches, deploys
 
@@ -164,7 +162,7 @@ way-out/
 ├─ voice/                  ← Cartesia Line agent (thin client → /agent/turn)
 ├─ web/                    ← Next.js app (kiosk, console, calls, driver, system, drill)
 ├─ evals/                  ← persona runs, honesty + accuracy results
-├─ data/                   ← scenario.json, personas.json, population.md, sim-results.json, eval-results.json
+├─ data/                   ← scenario.json, personas.json, population.md
 ├─ infra/                  ← local Mongo (docker-compose.local.yml) and the Render + local-dev runbook
 ├─ render.yaml             ← Render Blueprint: the wayout-api web service
 └─ .github/workflows/      ← ci.yml

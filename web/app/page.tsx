@@ -7,7 +7,6 @@ import Link from "next/link";
 import { Arrow } from "@/components/ui";
 import { Hero } from "./landing/Hero";
 import { Section, SiteFooter, SiteHeader } from "./landing/Site";
-import { TechMarquee } from "./landing/TechMarquee";
 
 export const metadata: Metadata = {
   title: { absolute: "Way Out: everyone gets a way out of a wildfire" },
@@ -66,7 +65,6 @@ const SCREENS = [
   { href: "/console", title: "Dispatch console", body: "The live map: requests by deadline, the plan to approve, the fleet, and Play evacuation." },
   { href: "/calls", title: "Call floor", body: "Every call in progress, its transcript streaming in, and the household record filling as people talk." },
   { href: "/driver", title: "Driver app", body: "Offer with a countdown, accept, your run in order, seats this trip, and a one-hand SOS." },
-  { href: "/system", title: "System & proof", body: "Latency, the honesty rate of the voice agent, and dispatch against today's first-come baseline." },
   { href: "/drill", title: "Drill page", body: "A clearly labeled test zone page that our TinyFish agent reads the way it reads county pages." },
 ];
 
@@ -286,7 +284,6 @@ export default function Landing() {
             </Link>
           </div>
         </section>
-        <TechMarquee />
       </main>
       <SiteFooter />
     </>

@@ -133,3 +133,7 @@ def test_tests_never_read_a_developers_env_file(tmp_path, monkeypatch):
     s = Settings()
     assert s.cors_origins == "*"
     assert s.voice_mount is False
+
+
+async def test_pitch_endpoints_are_gone(client):
+    assert (await client.get("/system/metrics")).status_code == 404

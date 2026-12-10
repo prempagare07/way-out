@@ -83,7 +83,7 @@ async def check_env(base: str, env: str | None, sha: str | None, flow: bool, all
             print(f"    {DIM}{h}{END}")
             env = env or h.get("env")
 
-        for path in ("/households", "/requests/open", "/vehicles", "/plans/latest", "/hazards", "/system/metrics"):
+        for path in ("/households", "/requests/open", "/vehicles", "/plans/latest", "/hazards"):
             rep.check(f"GET {path}", await c.get(path))
 
         ws_url = base.replace("https://", "wss://").replace("http://", "ws://") + "/live"

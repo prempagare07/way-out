@@ -27,7 +27,6 @@ from api.routes import (
     ride_requests,
     roads,
     sim,
-    system,
     vehicles,
     zones,
 )
@@ -48,7 +47,6 @@ ROUTERS = [
     calls,
     persona,
     zones,
-    system,
     # responder side
     plans,
     vehicles,

@@ -20,7 +20,7 @@ Graded:
     Opus also reads every call and flags implied promises.
   - latency p50 / p95 of agent turns (interpreter named: rules, gemini or claude)
 
-Writes evals/results.json, which GET /system/metrics serves.
+Writes evals/results.json.
 """
 
 import argparse
@@ -48,7 +48,6 @@ from api.sim import data as sim_data  # noqa: E402
 FIELDS = ["canLeave", "peopleCount", "pets", "hasCar", "mobility", "medical", "assistance"]
 MAX_TURNS = 30
 OUT = ROOT / "evals" / "results.json"
-SUMMARY = ROOT / "data" / "eval-results.json"  # read by GET /system/metrics
 USE_MODELS = False  # --models turns on Gemini/Claude for the "own words" mode (costs money)
 
 
@@ -367,11 +366,7 @@ async def main() -> None:
     results["judge"] = await judge(results["modes"]["script"]["personas"], args.judge) if args.judge else None
     results["runSeconds"] = round(time.perf_counter() - t0, 1)
     OUT.write_text(json.dumps(results, indent=2, default=str, ensure_ascii=False))
-    # Summary only (no transcripts) where the API image can read it: data/ ships with the image.
-    summary = {k: v for k, v in results.items() if k != "modes"}
-    summary["modes"] = {m: {"summary": v["summary"]} for m, v in results["modes"].items()}
-    SUMMARY.write_text(json.dumps(summary, indent=2, default=str, ensure_ascii=False))
-    print(f"wrote {OUT.relative_to(ROOT)} and {SUMMARY.relative_to(ROOT)} in {results['runSeconds']} s")
+    print(f"wrote {OUT.relative_to(ROOT)} in {results['runSeconds']} s")
 
 
 if __name__ == "__main__":
