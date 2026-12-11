@@ -14,6 +14,7 @@ import { setWorkerUrl } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import MapGL, { useControl } from "react-map-gl/maplibre";
 import { api, type Evacuation } from "@/lib/api";
+import { useSimAllowed } from "@/lib/env";
 import { countsAt, evacLayers, prepare } from "@/lib/evac";
 
 setWorkerUrl("/maplibre-gl-worker.mjs");
@@ -45,7 +46,9 @@ export default function HeroMap({ onStats }: { onStats?: (s: HeroStats) => void 
   const [minute, setMinute] = useState(0);
   const prep = useMemo(() => (data ? prepare(data) : null), [data]);
 
+  const sim = useSimAllowed(); // prod has no simulator: the hero keeps its plain map
   useEffect(() => {
+    if (!sim) return;
     let off = false;
     api
       .scenario()
@@ -58,7 +61,7 @@ export default function HeroMap({ onStats }: { onStats?: (s: HeroStats) => void 
     return () => {
       off = true;
     };
-  }, []);
+  }, [sim]);
 
   useEffect(() => {
     if (!data) return;

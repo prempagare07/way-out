@@ -62,7 +62,7 @@ export default function About() {
             what kind, who can drive and has a free seat, who already left. A planner matches riders to vehicles
             every few seconds, puts wheelchair and stretcher riders first, and keeps seats honest trip by trip. Drivers
             accept on their phones; only then is the resident called back with the driver&apos;s name and ETA. The console
-            shows the whole operation on one map, and Play evacuation replays the entire night.
+            shows the whole operation on one map.
           </p>
 
           <h2 id="honest">What it won&apos;t do</h2>

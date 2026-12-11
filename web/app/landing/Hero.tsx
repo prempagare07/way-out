@@ -8,6 +8,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Arrow } from "@/components/ui";
+import { useSimAllowed } from "@/lib/env";
 import type { HeroStats } from "../HeroMap";
 
 const HeroMap = dynamic(() => import("../HeroMap"), { ssr: false });
@@ -49,6 +50,7 @@ export function Hero() {
   const [stats, setStats] = useState<HeroStats | null>(null);
   const onStats = useCallback((s: HeroStats) => setStats(s), []);
   const sm = stats?.summary;
+  const sim = useSimAllowed();
 
   return (
     <section className="relative isolate min-h-[92svh] overflow-hidden bg-[#060a14] text-white" aria-labelledby="hero-title">
@@ -87,7 +89,7 @@ export function Hero() {
             </Link>
           </div>
           <p className="mt-4 text-xs text-white/50">
-            The map behind this text is a simulation. Way Out is not an official emergency service.
+            {sim && "The map behind this text is a simulation. "}Way Out is not an official emergency service.
           </p>
         </div>
 

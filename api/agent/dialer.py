@@ -244,7 +244,7 @@ async def sweep(db: AsyncIOMotorDatabase, now: datetime) -> None:
 
 async def _voice_standins_on(db: AsyncIOMotorDatabase) -> bool:
     doc = await db.simControl.find_one({"_id": "sim"}) or {}
-    return bool((doc.get("standIns") or {}).get("voice", False))
+    return get_settings().standins_allowed and bool((doc.get("standIns") or {}).get("voice", False))
 
 
 def _order(hh: dict[str, Any]) -> tuple:

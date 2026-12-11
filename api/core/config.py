@@ -75,6 +75,11 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def standins_allowed(self) -> bool:
+        """Prod has no simulator, so it never acts on stored stand-in drivers, approval or voice."""
+        return self.env != "prod"
+
+    @property
     def db_name(self) -> str:
         return f"wayout_{self.env}"
 

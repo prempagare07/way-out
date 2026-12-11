@@ -5,3 +5,5 @@ out
 next-env.d.ts
 .vercel
 public/maplibre-gl-worker.mjs
+/test-results/
+/playwright-report/

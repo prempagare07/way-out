@@ -61,7 +61,7 @@ const STEPS = [
 ];
 
 const SCREENS = [
-  { href: "/console", title: "Dispatch console", body: "The live map: requests by deadline, the plan to approve, the fleet, and Play evacuation." },
+  { href: "/console", title: "Dispatch console", body: "The live map: requests by deadline, the plan to approve and the fleet." },
   { href: "/calls", title: "Call floor", body: "Every call in progress, its transcript streaming in, and the household record filling as people talk." },
   { href: "/driver", title: "Driver app", body: "Offer with a countdown, accept, your run in order, seats this trip, and a one-hand SOS." },
 ];

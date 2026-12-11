@@ -26,6 +26,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from api import assignments as asg
 from api import requests as rq
 from api.core.bulk import set_many
+from api.core.config import get_settings
 from api.core.util import aware, new_id, utcnow
 from api.dispatch import batch, greedy
 from api.hazard.fire import RUN_ID, run_from_doc
@@ -76,7 +77,7 @@ async def sim_control(db: AsyncIOMotorDatabase) -> dict[str, bool]:
     doc = await db.simControl.find_one({"_id": "sim"}) or {}
     # fireZones: the simulated fire moves zones READY → SET → GO (api/hazard/zones.py). On by default.
     # realCalls: the dialer and callbacks may ring real phones. A drive test turns it off.
-    return {
+    flags = {
         "voice": False,
         "drivers": False,
         "approval": False,
@@ -84,6 +85,9 @@ async def sim_control(db: AsyncIOMotorDatabase) -> dict[str, bool]:
         "realCalls": True,
         **(doc.get("standIns") or {}),
     }
+    if not get_settings().standins_allowed:
+        flags.update(voice=False, drivers=False, approval=False)
+    return flags
 
 
 async def fire_unsafe(db: AsyncIOMotorDatabase, locs: dict[str, tuple[float, float]], now: datetime) -> set[str]:

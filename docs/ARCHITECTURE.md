@@ -93,7 +93,7 @@ flowchart TB
 | **Live hub** | Turns Mongo change streams into WebSocket events | FastAPI WebSocket | `api/live.py` |
 | **Dispatcher (solver)** | Plans which vehicle picks up whom, re-plans on change | Python | `api/dispatch/` |
 | **Hazard service** | Fire front, arrival time per home, automatic road closures | Python (NumPy, Shapely) | `api/hazard/` |
-| **Simulator** | Stand-in homes (200 or ~6,000), drivers, fire clock, evacuation replay | Python | `api/sim/` |
+| **Simulator** | Stand-in homes (200 or ~6,000), drivers, fire clock, evacuation replay. Dev only: prod serves no `/sim` routes | Python | `api/sim/` |
 | **Console** | Dispatcher map, requests, plan approval, closures, alerts | Next.js, MapLibre, deck.gl | `web/app/console/` |
 | **Driver app** | Offers, run, GPS, pickup confirmation, SOS, man-down | Next.js PWA | `web/app/driver/` |
 | **Call floor** | Live transcripts and records | Next.js | `web/app/calls/` |

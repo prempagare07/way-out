@@ -20,6 +20,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from api import assignments as asg
 from api.core.bulk import set_many
+from api.core.config import get_settings
 from api.core.util import aware, utcnow
 from api.dispatch import greedy
 from api.dispatch.loop import road_with_closures
@@ -40,7 +41,7 @@ _last_eta_report: dict[str, datetime] = {}
 
 async def control(db: AsyncIOMotorDatabase) -> tuple[bool, float]:
     doc = await db.simControl.find_one({"_id": "sim"}) or {}
-    on = bool((doc.get("standIns") or {}).get("drivers", False))
+    on = get_settings().standins_allowed and bool((doc.get("standIns") or {}).get("drivers", False))
     return on, max(1.0, float(doc.get("speedup") or 1.0))
 
 

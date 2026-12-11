@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Base map choices shared by the console map and the Try-it house picker. All free, no API key.
+ * Base map choices used by the console map. All free, no API key.
  *   map       the original OpenFreeMap style (positron / dark by theme)
  *   terrain   Way Out's recolored style + hillshade (console) / shaded relief under the drawing (picker)
  *   topo      Esri World Topographic Map (contours, trails, land cover)

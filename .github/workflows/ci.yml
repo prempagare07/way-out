@@ -54,3 +54,5 @@ jobs:
       - run: pnpm build
         env:
           NEXT_PUBLIC_API_URL: https://api-dev.example.invalid
+      - name: browser checks (Playwright, API mocked)
+        run: pnpm exec playwright install --with-deps chromium && pnpm test:e2e
