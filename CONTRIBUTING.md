@@ -1,17 +1,12 @@
-# Contributing: branches, environments, releases
+# Contributing: branches, checks, deploys
 
-Every change can be traced from an issue to a PR to a deploy.
+Way Out has one owner. `main` is the only long-lived branch, and it is what runs in production.
 
 ## Branches
 
-| Branch | Deploys to | Protection |
-|---|---|---|
-| `main` | **Production** | PR only, CI green, 1 approval |
-| `staging` | **Staging** | PR only, CI green |
-| `develop` | **Development** | PR only, CI green |
-| `feat/<slug>`, `fix/<slug>` | Vercel preview URL per PR | — |
-
-Flow: `feat/*` → PR → `develop` → (release PR) → `staging` → (release PR) → `main`.
+- Work on `feat/<slug>` or `fix/<slug>`, cut from the latest `main`.
+- Merge into `main` through a pull request once CI is green, with **squash**, then delete the branch.
+- Every pull request gets a Vercel preview URL for the web app.
 
 ## Commits
 
@@ -20,32 +15,25 @@ Conventional commits, small and frequent:
 
 ## Pull requests
 
-Use the PR template (`.github/pull_request_template.md`): what changed, the issue it closes, whether the contract
-changed, and how it was tested.
+Say what changed, why, whether the contract changed, and how it was tested.
 
 - Contract changes (`docs/CONTRACT.md`) go in the same PR as the code and are called out in the PR body.
-- Feature and fix PRs into `develop`: merge with **squash**, then delete the branch.
-- Release PRs (`develop → staging`, `staging → main`): merge with **Create a merge commit**, never squash.
-  Squashed releases copy the changes into new commits, so GitHub reports main as dozens of commits "behind"
-  develop even when the code is identical. `scripts/release.sh` does this for you.
-- Rebase on `develop` before merging if CI is stale.
+- A new dependency needs a one-line reason in the PR body.
 
 ## CI/CD (`.github/workflows/`)
 
-- `ci.yml` (every PR): `api`: ruff + pytest. `web`: eslint + typecheck + build.
+- `ci.yml` (every PR and every push to `main`): `api`: ruff + pytest against a real MongoDB. `web`: eslint + typecheck + build.
 - Deploys: Render rebuilds `wayout-api` from `render.yaml` on push to `main`; Vercel deploys the web app.
-- `GET /health` returns `{env, version, gitSha}`, so you always know what's running where.
-- `scripts/release.sh` opens and merges the `develop → staging` / `staging → main` release PRs.
+- `GET /health` returns `{env, version, gitSha}`, so you always know what's running.
 
 ## Environments
 
-| | Development | Staging | Production |
-|---|---|---|---|
-| Atlas DB | `wayout_dev` | `wayout_staging` | `wayout_prod` |
-| Simulated households | on | on | on, labeled "simulated" |
-| Secrets | GitHub Environment `dev` | `staging` | `production` |
+| | Local dev | Production |
+|---|---|---|
+| Database | local MongoDB (`infra/docker-compose.local.yml`), `wayout_dev` | Atlas, `wayout_prod` |
+| Simulation routes | on | off |
+| Secrets | `.env` and `web/.env.local` (git-ignored) | Render and Vercel dashboards |
 
 ## Secrets
 
-Never commit keys. Use `.env` locally (git-ignored), and the Render and Vercel dashboards for prod. If a key is
-ever pasted in chat or committed, rotate it.
+Never commit keys. If a key is ever pasted in chat or committed, rotate it.

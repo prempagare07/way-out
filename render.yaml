@@ -22,9 +22,7 @@ services:
         value: prod
       - key: VOICE_MOUNT
         value: "true"
-      - key: ALLOW_PAID_MODELS
-        value: "true"
-      - key: CLAUDE_FALLBACK_MODEL
+      - key: CLAUDE_MODEL
         value: claude-haiku-5-5
       # Set in the Dashboard when the Blueprint is created (sync: false = never stored here).
       - key: MONGODB_URI

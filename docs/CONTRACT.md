@@ -106,17 +106,13 @@ received ──approve──► approved ──driver accepts──► driver_ac
 ### `hazards`
 `{ _id, kind: fire|flood|road_blocked, source: firms|spread|photo|manual|sim, geometry, detectedAt, confidence, photoUrl? }`
 
-One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fire replay, written by every seed. `{ runId, scenario, ignition (Point), windFromDeg, ignitedAt, replayHours, store: pending|tiger|model, detections, simulated: true }`. Its front reaches each simulated home exactly at that home's `fireArrivalAt`. *Added with the fire map.*
+One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fire replay, written by every seed. `{ runId, scenario, ignition (Point), windFromDeg, ignitedAt, replayHours, simulated: true }`. *Changed:* `store` and `detections` are no longer written (older docs may still have them; they're ignored). Its front reaches each simulated home exactly at that home's `fireArrivalAt`. *Added with the fire map.*
 
 ### `zones`
-`{ _id, name, county, status: ready|set|go|clear, polygon, source: tinyfish|manual|fire, sourceUrl, updatedAt }`. `source: fire`: the simulated fire moved it (api/hazard/zones.py: zones start READY; SET when the fire first touches the zone's outline, GO when it reaches the zone's first home; forward only, never touches CLEAR; simulated zones only). `drill: {published, publishedAt}` (what the drill page shows; changes nothing by itself) and `watch: {armedUntil, lastCheckAt, lastSeen, lastError, lastChangeAt, checks}` (TinyFish watcher). Collection `tinyfishUsage` `{_id: "YYYY-MM-DD", fetches}` counts free Fetch calls against the daily cap.
+`{ _id, name, county, status: ready|set|go|clear, polygon, source: webhook|manual|fire, sourceUrl, updatedAt }`. `source: fire`: the simulated fire moved it (api/hazard/zones.py: zones start READY; SET when the fire first touches the zone's outline, GO when it reaches the zone's first home; forward only, never touches CLEAR; simulated zones only). `source: webhook`: set by `POST /zones/{id}/status`. *Changed:* was `tinyfish`, which older docs may still carry; the drill and TinyFish watcher fields and `tinyfishUsage` are gone.
 
 ### Also
 `shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
-
-### Tiger Data (Postgres / Timescale hypertables)
-**Built:** `fire_detections(time, env, run_id, lon, lat, frp, confidence, simulated)`: hypertable, 1-hour chunks, index `(run_id, time DESC)`. Created by the API on first use; a seed replaces its env's rows with the new run (~3,100 simulated hotspots over 8 h). Read by `GET /hazards/fire` (rows up to `at` + `time_bucket('15 minutes')` activity).
-**Planned:** `vehicle_positions(time, vehicle_id, lon, lat, speed)` · `call_turns(time, call_id, latency_ms, guard_blocked)` · `kpis(time, name, value)`
 
 ---
 
@@ -130,7 +126,6 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 |---|---|---|
 | POST | `/agent/start` | `{householdId, callType: outbound\|callback\|inbound, callId}` → `{say: [str], stage}` |
 | POST | `/agent/turn` | `{callId, householdId, text, language}` → `{say: [str], stage, done, record, requestStatus}` |
-| POST | `/calls/kiosk` | `{householdId, phone: +1XXXXXXXXXX, address?, lon?, lat?}` (*added:* a typed, geocoded address moves the house there; 422 if more than 2.5 km away) → `{callId, householdId, address}`: the house becomes the caller's real phone, then is dialed. 429 above 6/min |
 | POST | `/calls/dial` | `{householdId}` → `{callId}` (real call via Cartesia, or stand-in) |
 | GET | `/calls?limit=` | → `[call summary + household]`, most recently active first |
 | GET | `/calls/{id}` | → call summary + `turns` + open `request` |
@@ -150,18 +145,14 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | POST | `/vehicles/{id}/safety` | `{state, lon, lat}` |
 | GET | `/vehicles` | → `[vehicle]` |
 | GET | `/vehicles/{id}/run` | → `{vehicle, offers[], run[], shelters[], seats, now}`; `seats` = `{capacity, wheelchair, used, usedWheelchair, offered, offeredWheelchair, left, leftWheelchair, leftIfAllAccepted, onBoard, laterTrips}` for **this trip** (on board + pickups before the next shelter drop-off; `laterTrips` = accepted riders after it); each offer/stop = assignment + `request {id,status,need,deadlineAt,escalation}` + `household {id,address,location,language}` |
-| POST | `/vehicles/volunteer` | `{householdId, phone, name?, address?, lon?, lat?}` (*added:* same typed address as the kiosk) → `{vehicleId, driverName, address, driverUrl}`. Try it → "I can drive": a real (not simulated) 3-seat neighbor car at that house; one per phone |
+| POST | `/vehicles/volunteer` | `{householdId, phone, name?, address?, lon?, lat?}` (*added:* a typed, geocoded address moves the house there; 422 if more than 2.5 km away) → `{vehicleId, driverName, address, driverUrl}`. "I can drive": a real (not simulated) 3-seat neighbor car at that house; one per phone |
 | POST | `/vehicles/{id}/presence` | driver app open (every ~20 s) → `{ok}`; stand-in drivers leave the vehicle alone for 2 min |
 | POST | `/roads/closures` | `{geometry, source}` → triggers re-plan |
 | GET | `/hazards` | → `{hazards, closures, shelters, zones}`: fire front, detections, road closures, shelters, zone outlines (what the console map draws) |
-| GET | `/hazards/fire` | `?at=ISO` (default now) → `{fire: {runId, label, simulated, source: tiger\|model, ignition, ignitedAt, endsAt, at, elapsedMin, windFromDeg, burned: ring, acres, active: [{lon, lat, frp, ageMin}], hotspots, activity: [{at, hotspots, frp}], homesReached, homesTotal, zones: [{zoneId, level, touchAt, goAt, setInMin, goInMin}]}}` (`zones` = what the fire alone says each zone should be at `at`; read-only), or `{fire: null, reason}` before any seed. Scenario input, not a forecast. *Added with the fire map.* |
-| POST | `/hazards/photo` | multipart image + lon/lat → Gemini vision → hazard (not built: 501) |
+| GET | `/hazards/fire` | `?at=ISO` (default now) → `{fire: {runId, label, simulated, source: model, ignition, ignitedAt, endsAt, at, elapsedMin, windFromDeg, burned: ring, acres, active: [{lon, lat, frp, ageMin}], hotspots, activity: [{at, hotspots, frp}], homesReached, homesTotal, zones: [{zoneId, level, touchAt, goAt, setInMin, goInMin}]}}` (`zones` = what the fire alone says each zone should be at `at`; read-only), or `{fire: null, reason}` before any seed. Scenario input, not a forecast. *Added with the fire map.* |
+| POST | `/hazards/photo` | multipart image + lon/lat → hazard (not built: 501) |
 | GET | `/zones` | → `[zone]` |
-| GET | `/zones/{id}/drill` | → drill page view: published status, zone status, watcher, free-tier usage |
-| POST | `/zones/{id}/drill` | `{published}` → drill view. Only changes the page; TinyFish must read it |
-| POST | `/zones/{id}/drill/watch` | `{on}` → arm/disarm the TinyFish watcher |
-| POST | `/zones/county-check` | one read-only TinyFish fetch of `COUNTY_PAGE_URL`, logged (Bearer) |
-| POST | `/zones/{id}/status` | `{status, sourceUrl}` (TinyFish webhook) → starts dialing at `set` |
+| POST | `/zones/{id}/status` | **Internal token.** `{status, sourceUrl}` → the zone (`source: webhook`); `set`/`go` starts dialing. The hook for a county alert feed |
 | POST | `/sim/seed` | `?scenario=pocket-fire\|scottsdale-fire&homes=&seed=42&census=none\|instant&firstArrivalMin=90` → replaces the simulated world. `pocket-fire` (Oak Creek Canyon, default): 200 homes, 8 vehicles, 2 shelters, 2 zones. `scottsdale-fire` (North Scottsdale): ~6,000 homes, 132 vehicles (20 ambulances, 90 neighbors), 5 shelters, 9 zones. Real households stay |
 | POST | `/sim/drive-test` | `?speedup=10&homes=200` → fresh world (instant census), auto-approve + stand-in drivers on, one solve. Vans then move once a second along the scenario's roads (SR 89A or the Phoenix grid) at 35 km/h × speedup. → `{world, plan, speedup, kmhOnScreen, metersPerSecond}` |
 | POST | `/sim/drive-test/stop` | → stand-in drivers + auto-approve off, speed 1×, `realCalls` stays off, queued callbacks to real phones dropped. → control view + `callbacksDropped` |
@@ -169,12 +160,11 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | GET | `/persona/{householdId}` | **Internal token.** → the person and phone on that address |
 | PATCH | `/persona/{householdId}` | **Internal token.** `{address?, phone?}` (US E.164). A number moved here is released from its other houses |
 | DELETE | `/persona/{householdId}` | **Internal token.** Take the person off the house: back to a simulated stand-in, open request closed, offers withdrawn, queued callbacks dropped |
-| DELETE | `/persona/volunteers/{vehicleId}` | **Internal token.** Remove a Try-it volunteer car (accepted pickups are revoked and re-planned) |
+| DELETE | `/persona/volunteers/{vehicleId}` | **Internal token.** Remove a volunteer car (accepted pickups are revoked and re-planned) |
 | POST | `/sim/census` | `?perSecond=0&zones=a,b` answer unreached simulated homes from their personas (no calls) → `{requests}`. `perSecond > 0`: background waves, fire-first → `{started: true}` |
 | GET | `/sim/scenario` | → `{name, title, bounds: [[w,s],[e,n]]}` the loaded world and the box the console frames *(added: North Scottsdale)* |
 | GET | `/sim/evacuation` | → the whole night as timelines (minutes from the warning): `{t0, callMin, endMin, fire[{t, ring}], vehicles[{id, name, kind, seats, path[[lon,lat,min]], loads[[min,seats]], riders}], riders[[lon,lat,pickup,drop,vehicle,fire]], selfEvac[[lon,lat,leave,[lon,lat,min…],fire]], stayed[], unreached[], summary}`. Planned with the live planner; writes nothing; simulated *(added: Play evacuation)* |
 | POST / GET | `/sim/control` | `{standIns?: {voice, drivers, approval, fireZones, realCalls}: bool, speedup?: 1–600}` (partial updates) → `{standIns, speedup}`. `drivers`: simulated vehicles accept after 6 s and drive their runs; `speedup`: they drive and board N× faster |
-| GET | `/system/metrics` | → `{live: {calls, latencyMs: {realPhone, standIns}, interpreter, fallbacks, acks}, evals: data/eval-results.json \| null, dispatch: data/sim-results.json \| null, census: {reach, openRequests, duplicatesMerged}, audit: [..40]}` |
 | GET | `/health` | → `{ok, env, version, gitSha}`. `gitSha` = `GIT_SHA`, else Render's `RENDER_GIT_COMMIT`, else `local` |
 
 ### Phone agent (`/voice/<VOICE_KEY>`, only when `VOICE_MOUNT=true`)
@@ -187,28 +177,6 @@ The Cartesia Line SDK app from `voice/main.py`, mounted by `api/voice_mount.py`.
 | POST | `/voice/<VOICE_KEY>/chats` | Cartesia call request → `{websocket_url: "/voice/<VOICE_KEY>/ws", cartesia_version, metadata}` |
 | WS | `/voice/<VOICE_KEY>/ws` | Cartesia harness protocol: a `start` message, then caller events in, `message` / `end_call` out |
 
-### `data/sim-results.json` (written by `api/sim/compare.py`; read by `/system/metrics`)
-
-Made by `uv run --project api python -m api.sim.compare --seeds 50`. Everything in it is **simulated**.
-
-```jsonc
-{
-  "schema": 1, "simulated": true,
-  "label": "Simulated: 200 homes, Oak Creek Canyon scenario",   // print under the chart
-  "metric": "Share of people who needed a ride picked up before their deadline ...",
-  "generatedAt": "ISO", "gitSha": "abc1234", "seedsPerColumn": 50, "runs": 150,
-  "bars": [                                                     // in chart order
-    {"key": "today",  "label": "Today (911 queue)",          "available": true, "color": "orange",
-     "median": 47.6, "min": 36.6, "max": 52.7,                  // median of the middle column; whisker = min..max of column medians
-     "columns": {"low|middle|high": {"median", "p5", "p95", "runs"}}},
-    {"key": "greedy", "label": "Way Out (greedy dispatch)",  "available": true, "color": "blue", ...},
-    {"key": "ortools","label": "Way Out (OR-Tools)",         "available": false, "note": "..."}
-  ],
-  "headline": {"wayOutPct", "todayPct", "wayOutRange": [min, max], "todayRange": [min, max], "runsPerColumn", "text"},
-  "sensitivity": {"today55": {...}, "todayWithNeighbors": {...}},
-  "ridersPerRun": {...}, "settings": {...}, "fleets": {...}, "assumptions": {...}, "notClaimed": [...]
-}
-```
 
 ## 3. Live events (WebSocket `/live`)
 
@@ -240,7 +208,7 @@ Server pushes `{type, data, at}`. Source: MongoDB change streams. Documents are 
 
 The AI writes only a short acknowledgment (≤ 6 words). `api/agent/honesty.py` drops it if it sounds like a promise while no driver has accepted, or if it contains any digits. It also always drops timing words ("soon", "minutes"), comfort ("you're safe") and advice ("stay put"), since those belong to templates.
 
-## 5. Interpreter output (Gemini JSON schema)
+## 5. Interpreter output (Claude JSON)
 
 ```jsonc
 {

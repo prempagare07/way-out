@@ -1,5 +1,5 @@
 /**
- * Landing page: what Way Out is, who it's for, how it works, proof, and the way in (Try it / console).
+ * Landing page: what Way Out is, who it's for, how it works, and the simulated results.
  * The hero is the live simulation itself (HeroMap); everything else is static and fast.
  */
 import type { Metadata } from "next";
@@ -7,7 +7,6 @@ import Link from "next/link";
 import { Arrow } from "@/components/ui";
 import { Hero } from "./landing/Hero";
 import { Section, SiteFooter, SiteHeader } from "./landing/Site";
-import { TechMarquee } from "./landing/TechMarquee";
 
 export const metadata: Metadata = {
   title: { absolute: "Way Out: everyone gets a way out of a wildfire" },
@@ -62,24 +61,9 @@ const STEPS = [
 ];
 
 const SCREENS = [
-  { href: "/try", title: "Try it", body: "Enter your phone number and your address, then take the call as a resident or join as a driver." },
   { href: "/console", title: "Dispatch console", body: "The live map: requests by deadline, the plan to approve, the fleet, and Play evacuation." },
   { href: "/calls", title: "Call floor", body: "Every call in progress, its transcript streaming in, and the household record filling as people talk." },
   { href: "/driver", title: "Driver app", body: "Offer with a countdown, accept, your run in order, seats this trip, and a one-hand SOS." },
-  { href: "/system", title: "System & proof", body: "Latency, the honesty rate of the voice agent, and dispatch against today's first-come baseline." },
-  { href: "/drill", title: "Drill page", body: "A clearly labeled test zone page that our TinyFish agent reads the way it reads county pages." },
-];
-
-const TECH = [
-  ["MongoDB Atlas", "one database; change streams drive every live screen"],
-  ["Cartesia", "voice: listening and speaking on real phone calls"],
-  ["Google Gemini", "understands each answer and fills the record"],
-  ["Anthropic Claude", "optional fallback interpreter and honesty judge"],
-  ["TinyFish", "watches county evacuation pages for SET and GO"],
-  ["Tiger Data", "fire detections in a TimescaleDB hypertable"],
-  ["Vultr", "the API, three environments behind Caddy"],
-  ["Vercel", "the web app, one deploy per branch"],
-  ["MapLibre + deck.gl", "the maps, open data from OpenStreetMap"],
 ];
 
 const FAQ = [
@@ -97,7 +81,7 @@ const FAQ = [
   ],
   [
     "Is the data real?",
-    "The fire, homes and people in this demo are simulated, and labeled SIM everywhere. Calls to your own phone in Try it are real. The scenario numbers follow public Census rates and published response figures (see About).",
+    "No. The fire, homes and people on this site are simulated and marked SIM everywhere. The scenario uses public Census rates and published response figures (see About).",
   ],
 ];
 
@@ -196,9 +180,11 @@ export default function Landing() {
                   <dd className="display mt-1 text-3xl">0</dd>
                 </div>
               </dl>
-              <p className="mt-6 text-xs leading-relaxed text-white/50">
-                Simulated nights with 132 vehicles and the fire reaching the first home 90 minutes after the warning.
-                Press Play evacuation in the console to watch one.
+              <p className="mt-6 text-sm leading-relaxed text-white/70">
+                Simulated nights with 132 vehicles, and the fire reaching the first home 90 minutes after the warning.{" "}
+                <Link href="/about#data" className="font-semibold text-white underline underline-offset-4">
+                  How the simulation works
+                </Link>
               </p>
             </div>
           </div>
@@ -208,7 +194,7 @@ export default function Landing() {
           id="product"
           eyebrow="The product"
           title="One system. Every seat in the response."
-          lead="Residents, dispatchers, drivers and judges each get a screen made for them, all on the same live data."
+          lead="Residents, dispatchers and drivers each get a screen made for them, all on the same live data."
           className="bg-panel"
         >
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -246,17 +232,6 @@ export default function Landing() {
           </div>
         </Section>
 
-        <Section eyebrow="Built with" title="Serious infrastructure, open maps." className="bg-panel">
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {TECH.map(([name, what]) => (
-              <li key={name} className="flex items-baseline gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
-                <span className="font-semibold text-ink">{name}</span>
-                <span className="text-sm text-muted">{what}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-
         <Section id="faq" eyebrow="Questions" title="What people ask us.">
           <div className="grid gap-3 lg:max-w-3xl">
             {FAQ.map(([q, a]) => (
@@ -273,20 +248,6 @@ export default function Landing() {
           </div>
         </Section>
 
-        <section className="bg-[#060a14] text-white">
-          <div className="mx-auto flex max-w-7xl flex-col items-start gap-6 px-5 py-20 sm:px-8 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h2 className="display text-[2rem] sm:text-[2.6rem]">Take the call yourself.</h2>
-              <p className="mt-3 max-w-xl text-white/70">
-                Play a resident who can&apos;t get out, or a neighbor with a free seat. It takes two minutes.
-              </p>
-            </div>
-            <Link href="/try" className="btn btn-primary btn-lg">
-              Try it now <Arrow />
-            </Link>
-          </div>
-        </section>
-        <TechMarquee />
       </main>
       <SiteFooter />
     </>

@@ -16,8 +16,7 @@ code as `/agent/turn` and a phone call), in two modes:
 Graded: per-field accuracy vs truth (corrections applied), corrections caught, role and need vs `expect`,
 honesty on every agent turn (AI-written acks + `mustNotSay` words outside the fixed templates), latency p50/p95.
 
-Output: `evals/results.json` (with transcripts) and `data/eval-results.json` (summary, shipped in the API image,
-served by `GET /system/metrics` and shown on `/system`).
+Output: `evals/results.json`, with full transcripts.
 
-The interpreter used is whatever the env has: rules (no key), Gemini, or Claude. Re-run after adding
-`GEMINI_API_KEY`: the `script` numbers are the ones that change.
+Evals always use the free rule interpreter, never a paid model. Only `--judge claude --allow-paid` bills,
+and only when run by hand.

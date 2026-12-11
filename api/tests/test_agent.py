@@ -1,7 +1,5 @@
 """Agent turns: the state machine fills a record, corrections stick, requests follow."""
 
-import asyncio
-
 import pytest
 
 from api.agent import interpreter, templates
@@ -15,7 +13,6 @@ pytestmark = pytest.mark.usefixtures("no_models")
 @pytest.fixture
 def no_models(monkeypatch):
     """Tests use the rule-based interpreter, never a real model, even if a .env has keys."""
-    monkeypatch.setattr(get_settings(), "gemini_api_key", "")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
 
 
@@ -393,52 +390,55 @@ def test_call_turn_event_carries_status():
 # ── interpreter fallback ──────────────────────────────────────────────────────
 
 
-async def test_claude_is_never_called_unless_paid_models_are_allowed(monkeypatch):
-    """The team said no paid models: a Claude key alone must not turn Claude on."""
-    monkeypatch.setattr(get_settings(), "gemini_api_key", "")
+async def test_live_turn_uses_claude_when_a_key_is_set(monkeypatch):
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
-    monkeypatch.setattr(get_settings(), "allow_paid_models", False)
+
+    async def claude(prompt, http):
+        return {"set": ["peopleCount=2", "mobility=flying"], "answer": "no", "flags": ["asks_ride"], "ack": "Two."}
+
+    monkeypatch.setattr(interpreter, "_claude", claude)
+    it = await interpreter.interpret("two of us", stage="household", goal="people", record={}, recent=[])
+    assert it.source == "claude" and not it.fallback
+    assert it.set == {"peopleCount": 2}  # invalid values are dropped
+    assert it.flags == {"asks_ride"}
+
+
+async def test_claude_down_uses_rules(monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
+
+    async def boom(prompt, http):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(interpreter, "_claude", boom)
+    it = await interpreter.interpret("yes", stage="can_leave", goal="can_leave", record={}, recent=[])
+    assert it.source == "rules" and it.fallback and it.set == {"canLeave": "yes"}
+
+
+async def test_no_key_uses_rules_without_calling_claude(monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
 
     async def paid(prompt, http):
         raise AssertionError("Claude was called")
 
     monkeypatch.setattr(interpreter, "_claude", paid)
     it = await interpreter.interpret("yes", stage="can_leave", goal="can_leave", record={}, recent=[])
-    assert it.source == "rules" and it.set == {"canLeave": "yes"}
+    assert it.source == "rules" and not it.fallback
 
 
-async def test_gemini_timeout_falls_back_to_claude(monkeypatch):
-    monkeypatch.setattr(get_settings(), "gemini_api_key", "g")
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
-    monkeypatch.setattr(get_settings(), "allow_paid_models", True)
-    monkeypatch.setattr(interpreter, "GEMINI_TIMEOUT_S", 0.05)
+def test_old_env_name_still_sets_the_model(monkeypatch):
+    from api.core.config import Settings
 
-    async def slow(prompt, http):
-        await asyncio.sleep(1)
-
-    async def claude(prompt, http):
-        return {"set": ["peopleCount=2", "mobility=flying"], "answer": "no", "flags": ["asks_ride"], "ack": "Two."}
-
-    monkeypatch.setattr(interpreter, "_gemini", slow)
-    monkeypatch.setattr(interpreter, "_claude", claude)
-    it = await interpreter.interpret("two of us", stage="household", goal="people", record={}, recent=[])
-    assert it.source == "claude" and it.fallback
-    assert it.set == {"peopleCount": 2}  # invalid values are dropped
-    assert it.flags == {"asks_ride"}
+    monkeypatch.setenv("CLAUDE_FALLBACK_MODEL", "claude-x")
+    monkeypatch.setenv("ALLOW_PAID_MODELS", "true")  # still in older .env files: must not break loading
+    assert Settings().claude_model == "claude-x"
 
 
-async def test_both_models_down_uses_rules(monkeypatch):
-    monkeypatch.setattr(get_settings(), "gemini_api_key", "g")
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
-    monkeypatch.setattr(get_settings(), "allow_paid_models", True)
+def test_default_model_is_haiku(monkeypatch):
+    from api.core.config import Settings
 
-    async def boom(prompt, http):
-        raise RuntimeError("down")
-
-    monkeypatch.setattr(interpreter, "_gemini", boom)
-    monkeypatch.setattr(interpreter, "_claude", boom)
-    it = await interpreter.interpret("yes", stage="can_leave", goal="can_leave", record={}, recent=[])
-    assert it.source == "rules" and it.fallback and it.set == {"canLeave": "yes"}
+    monkeypatch.delenv("CLAUDE_MODEL", raising=False)
+    monkeypatch.delenv("CLAUDE_FALLBACK_MODEL", raising=False)
+    assert Settings().claude_model == "claude-haiku-5-5"
 
 
 def test_parse_set_validates():
@@ -462,3 +462,37 @@ def test_status_templates_match_contract():
     assert templates.status_line("en", "driver_accepted", None) == templates.STATUS["en"]["driver_accepted_no_detail"]
     one = templates.status_line("en", "driver_accepted", {"name": "Lena", "eta": 1.4, "vehicleKind": "neighbor"})
     assert "is 1 minute away" in one and "minutes" not in one
+
+
+async def test_a_simulated_home_never_calls_claude_even_with_a_key(db, monkeypatch):
+    """Budget rule: any turn on a simulated household (the chat CLI, a sim, a future caller) uses the free rules."""
+    from api.agent import session
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
+
+    async def paid(prompt, http):
+        raise AssertionError("Claude was called for a simulated home")
+
+    monkeypatch.setattr(interpreter, "_claude", paid)
+    hh = await make_household(db)  # simulated by default
+    await session.start(db, hh["_id"], "outbound", "call_sim")
+    await session.turn(db, "call_sim", hh["_id"], "yes")
+    turn = (await db.calls.find_one({"_id": "call_sim"}))["turns"][-1]
+    assert turn.get("interpreter") == "rules" and not turn.get("fallback")
+
+
+async def test_a_real_home_uses_claude_when_a_key_is_set(db, monkeypatch):
+    from api.agent import session
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "a")
+    called = []
+
+    async def claude(prompt, http):
+        called.append(1)
+        return {"set": [], "answer": "yes", "flags": [], "ack": ""}
+
+    monkeypatch.setattr(interpreter, "_claude", claude)
+    hh = await make_household(db, simulated=False, phone="+16025550177")
+    await session.start(db, hh["_id"], "outbound", "call_real")
+    await session.turn(db, "call_real", hh["_id"], "yes")
+    assert called

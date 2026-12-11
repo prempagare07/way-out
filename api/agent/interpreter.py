@@ -1,10 +1,10 @@
 """Interpreter: one resident utterance → structured changes (CONTRACT §5).
 
-Order of attempts:
-  1. Gemini (`GEMINI_MODEL`) with a JSON response schema, cut off at 2.5 s.
-  2. Claude Sonnet (`CLAUDE_FALLBACK_MODEL`) with the same prompt.
-  3. A rule-based parser (no AI). It understands yes/no, counts, and common mobility words,
-     so the call still moves forward if both models are down (ARCHITECTURE §14).
+Order of attempts (live calls):
+  1. Claude (`CLAUDE_MODEL`, Haiku 5.5 by default) when ANTHROPIC_API_KEY is set, cut off at 4 s.
+  2. A rule-based parser (no AI). It understands yes/no, counts, and common mobility words,
+     so the call still moves forward without a key or when Claude is down (ARCHITECTURE §14).
+Simulated calls (stand-ins, evals) go straight to the rules.
 
 The interpreter never chooses the next question and never writes about a ride. Its only
 free text is `ack`, which goes through honesty.py before anyone hears it.
@@ -25,7 +25,6 @@ from api.core.config import get_settings
 
 log = logging.getLogger(__name__)
 
-GEMINI_TIMEOUT_S = 2.5
 CLAUDE_TIMEOUT_S = 4.0
 
 FLAGS = frozenset({"asks_ride", "goodbye", "asks_repeat", "wants_time", "not_to_agent", "asks_what_to_do", "asks_why"})
@@ -50,7 +49,7 @@ class Interp:
     neighbors: list[str] = field(default_factory=list)
     language: str | None = None
     ack: str | None = None
-    source: str = "none"  # gemini | claude | rules
+    source: str = "none"  # claude | rules
     fallback: bool = False
     latency_ms: float = 0.0
 
@@ -188,29 +187,10 @@ def from_json(data: dict[str, Any], source: str) -> Interp:
 # ── model calls ───────────────────────────────────────────────────────────────
 
 
-async def _gemini(prompt: str, http: httpx.AsyncClient) -> dict[str, Any]:
-    s = get_settings()
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{s.gemini_model}:generateContent"
-    body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0,
-            "maxOutputTokens": 300,
-            "responseMimeType": "application/json",
-            "responseSchema": SCHEMA,
-        },
-    }
-    r = await http.post(url, headers={"x-goog-api-key": s.gemini_api_key}, json=body)  # header: URLs get logged
-    r.raise_for_status()
-    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(text)
-
-
 async def _claude(prompt: str, http: httpx.AsyncClient) -> dict[str, Any]:
     s = get_settings()
     body = {
-        "model": s.claude_fallback_model,
+        "model": s.claude_model,
         "max_tokens": 300,
         "temperature": 0,
         "system": SYSTEM + "\n\nReturn one JSON object with keys: " + ", ".join(SCHEMA["properties"]) + ".",
@@ -249,35 +229,21 @@ async def interpret(
     language: str = "en",
     use_models: bool = True,
 ) -> Interp:
-    """Gemini → Claude → rules. Never raises. `use_models=False` goes straight to the free rules
-    (stand-in calls and evals, so 200 simulated homes never run up a model bill)."""
+    """Claude (when ANTHROPIC_API_KEY is set) → rules. Never raises. `use_models=False` goes straight to the
+    free rules (stand-in calls and evals, so simulated homes never run up a model bill)."""
     t0 = time.perf_counter()
-    if not use_models:
-        result = rules(text, goal=goal, language=language)
-        result.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return result
-    s = get_settings()
-    prompt = build_prompt(text, stage, goal, record, recent)
     result: Interp | None = None
     fallback = False
-    if s.gemini_api_key:
-        try:
-            data = await asyncio.wait_for(_gemini(prompt, _client()), timeout=GEMINI_TIMEOUT_S)
-            result = from_json(data, "gemini")
-        except Exception as e:  # timeout, HTTP error, bad JSON
-            log.warning("gemini failed (%s); falling back", type(e).__name__)
-            fallback = True
-    if result is None and s.anthropic_api_key and s.allow_paid_models:  # Claude bills; off unless approved
+    if use_models and get_settings().anthropic_api_key:
+        prompt = build_prompt(text, stage, goal, record, recent)
         try:
             data = await asyncio.wait_for(_claude(prompt, _client()), timeout=CLAUDE_TIMEOUT_S)
             result = from_json(data, "claude")
-            fallback = fallback or bool(s.gemini_api_key)
-        except Exception as e:
+        except Exception as e:  # timeout, HTTP error, bad JSON
             log.warning("claude failed (%s); using rules", type(e).__name__)
             fallback = True
     if result is None:
         result = rules(text, goal=goal, language=language)
-        fallback = fallback or bool(s.gemini_api_key or (s.anthropic_api_key and s.allow_paid_models))
     result.fallback = fallback
     result.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
     return result

@@ -8,8 +8,6 @@
 - Drive test: `POST /sim/drive-test?speedup=10` (or **Drive test** on the console) seeds a fresh world and starts the
   fleet; `python scripts/drive_test.py --api <url>` prints every car's position and measured speed each second;
   `api/tests/test_movement.py` checks the same second by second
-- `compare.py`: impact comparison (911 queue vs Way Out greedy), low/middle/high settings, 50 seeds each →
-  `data/sim-results.json`. Run: `uv run --project api python -m api.sim.compare`. Settings and results:
-  `docs/simulation.md`
+- `evacuation.py`: the evacuation replay behind `GET /sim/evacuation`; how it works: `docs/simulation.md`
 
 Everything from here is labeled **SIM** in the UI.

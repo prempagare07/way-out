@@ -133,3 +133,23 @@ def test_tests_never_read_a_developers_env_file(tmp_path, monkeypatch):
     s = Settings()
     assert s.cors_origins == "*"
     assert s.voice_mount is False
+
+
+async def test_pitch_endpoints_are_gone(client):
+    assert (await client.get("/system/metrics")).status_code == 404
+
+
+async def test_drill_and_county_check_are_gone(client, db):
+    zone = "/zones/zone_oak_creek_14"
+    assert (await client.get(f"{zone}/drill")).status_code == 404
+    assert (await client.post(f"{zone}/drill", json={"status": "set"}, headers=AUTH)).status_code == 404
+    assert (await client.post(f"{zone}/drill/watch", json={}, headers=AUTH)).status_code == 404
+    assert (await client.post("/zones/county-check", headers=AUTH)).status_code == 404
+
+
+async def test_the_kiosk_is_gone(client, db):
+    """AUDIT S3: anyone could hand a real household's calls to their own phone."""
+    hh = await make_household(db, simulated=False, phone="+14805551234")
+    r = await client.post("/calls/kiosk", json={"householdId": hh["_id"], "phone": "+14805550000"})
+    assert r.status_code in (404, 405)
+    assert (await db.households.find_one({"_id": hh["_id"]}))["phone"] == "+14805551234"

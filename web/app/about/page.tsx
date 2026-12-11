@@ -72,18 +72,22 @@ export default function About() {
             honesty check. It doesn&apos;t replace 911 or the fire department; it gives them a list they can act on.
           </p>
 
-          <h2 id="data">Data and simulation</h2>
+          <h2 id="data" className="scroll-mt-24">Data and simulation</h2>
           <p>
             The homes, people and fire on these pages are simulated and marked SIM. The North Scottsdale world has 6,000
             homes whose addresses follow the county&apos;s address grid; the fire is a model run, not a forecast. The share
             of people who need help, their mobility needs and the timing assumptions come from public sources: U.S.
             Census ACS tables for the Oak Creek Canyon and Sedona areas, the official record of the June 2026 Pocket
-            Fire, and published figures from the 2025 Los Angeles fires and Hurricane Beryl. When you use Try it, your
-            phone number and the address you type are used for that demo call, its callbacks and your volunteer car.
+            Fire, and published figures from the 2025 Los Angeles fires and Hurricane Beryl.
+          </p>
+          <p>
+            The numbers on the home page come from our evacuation simulation. It plays one fire night forward using the
+            same planner, travel times and boarding times as the live system. &ldquo;Riders out before the fire&rdquo;
+            counts people who needed a ride and reached a shelter before the fire reached their home. The homes, people
+            and vehicles are made up. A real fire can move faster or block a road.
           </p>
 
           <h2 id="team">Team</h2>
-          <p>Four people, 24 hours, SunHacks 9.0 at Arizona State University, November 2026.</p>
           <ul className="mt-8 grid gap-3 sm:grid-cols-2">
             {TEAM.map((t) => (
               <li key={t.name} className="card flex items-center gap-4 p-4">
@@ -99,11 +103,8 @@ export default function About() {
           </ul>
 
           <div className="mt-14 flex flex-wrap gap-3">
-            <Link href="/try" className="btn btn-primary btn-lg">
-              Try it <Arrow />
-            </Link>
-            <Link href="/console" className="btn btn-lg">
-              Open the console
+            <Link href="/console" className="btn btn-primary btn-lg">
+              Open the console <Arrow />
             </Link>
           </div>
         </article>

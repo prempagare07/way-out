@@ -9,7 +9,6 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Arrow } from "@/components/ui";
 import type { HeroStats } from "../HeroMap";
-import { ShareQR } from "./ShareQR";
 
 const HeroMap = dynamic(() => import("../HeroMap"), { ssr: false });
 
@@ -80,16 +79,15 @@ export function Hero() {
             to them first, before the fire gets there.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/try" className="btn btn-primary btn-lg">
-              Try it: get the call <Arrow />
+            <Link href="/#how" className="btn btn-primary btn-lg">
+              See how it works <Arrow />
             </Link>
             <Link href="/console" className="btn btn-lg border-white/20! bg-white/5! text-white! hover:bg-white/10!">
               Open the dispatch console
             </Link>
           </div>
           <p className="mt-4 text-xs text-white/50">
-            The map behind this text is our live simulation: North Scottsdale, 6,000 simulated homes. Not an official
-            emergency service.
+            The map behind this text is a simulation. Way Out is not an official emergency service.
           </p>
         </div>
 
@@ -108,7 +106,12 @@ export function Hero() {
             <Stat label="homes called at once" value={sm ? (sm.homes ?? 0).toLocaleString() : "6,000"} />
             <Stat label="vehicles, none over its seats" value={sm ? String(sm.vehicles) : "132"} />
           </dl>
-          <ShareQR className="w-full max-w-sm border-white/10! bg-white/[0.06]! [&_.text-ink]:text-white [&_.text-muted]:text-white/60" />
+          <p className="max-w-xs text-sm leading-relaxed text-white/70">
+            Simulated: one fire night, 6,000 made-up homes in North Scottsdale.{" "}
+            <Link href="/about#data" className="font-semibold text-white underline underline-offset-4">
+              How the simulation works
+            </Link>
+          </p>
         </div>
 
         {stats && (

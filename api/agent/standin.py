@@ -9,8 +9,7 @@ Personas with a `correction` say the wrong thing first and correct themselves on
 and personas that "push for a promise" ask whether someone is coming, so the honesty rules get
 exercised on every SET.
 
-Answers are phrased so the rule-based interpreter understands them too; with Gemini on, they are
-interpreted by Gemini like any resident's words.
+Answers are phrased so the rule-based interpreter understands them; stand-ins never use a paid model.
 """
 
 import asyncio
@@ -21,7 +20,6 @@ from typing import Any
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from api.agent import session
-from api.core.config import get_settings
 from api.sim import data as sim_data  # persona file loader (data/personas.json, with built-in fallbacks)
 
 MAX_TURNS = 40
@@ -210,7 +208,7 @@ async def run_call(
             household_id,
             resident.answer(agent.get("goal")),
             resident.lang,
-            use_models=get_settings().standin_use_models,  # off by default: no model bill for 200 homes
+            use_models=False,  # simulated homes never run up a model bill
         )
         if out.get("done"):
             break

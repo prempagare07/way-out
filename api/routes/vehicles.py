@@ -143,7 +143,6 @@ async def position(vehicle_id: str, body: PositionBody) -> dict:
     """A phone's GPS fix. Fixes far from the scenario's road (a demo phone in Tempe driving "Luis" in Oak
     Creek Canyon) are not applied: they would drag the van 150 km away and the planner would give its
     pickups to someone else. The phone still owns the vehicle (phoneSeenAt)."""
-    # TODO: also append to Tiger Data `vehicle_positions`.
     if world.network().off_area_m((body.lon, body.lat)) > MAX_GPS_OFF_ROAD_M:
         res = await get_db().vehicles.update_one({"_id": vehicle_id}, {"$set": {"phoneSeenAt": utcnow()}})
         if not res.matched_count:
@@ -197,7 +196,7 @@ class VolunteerBody(BaseModel):
 
 @router.post("/volunteer")
 async def volunteer(body: VolunteerBody) -> dict:
-    """Try it → "I can drive": a neighbor car parked at the chosen house, driven from the driver app.
+    """ "I can drive": a neighbor car parked at the chosen house, driven from the driver app.
 
     One car per phone number (asking again moves it to the new house). Real, not simulated: stand-in
     drivers leave it alone, so offers wait for this person (and expire to the next driver if ignored)."""

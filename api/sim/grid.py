@@ -2,7 +2,7 @@
 
 Phoenix is laid out on a section-line grid: arterials run due north-south and east-west every mile, with
 local streets in between. So a trip is modeled as Manhattan distance (east-west + north-south legs), the
-way you'd actually drive it, instead of a road graph we can't download during the hackathon.
+way you'd actually drive it, instead of a downloaded road graph.
 
 - Speed: the first 8 km at 40 km/h (arterials in evacuation traffic), the rest at 65 km/h (Loop 101,
   SR 51, I-17). Plus 1.5 min to get from the door to an arterial. All three are ASSUMPTIONS.

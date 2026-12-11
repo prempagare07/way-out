@@ -1,7 +1,7 @@
 """Evals: run the 40 personas through the real agent and grade the result.
 
     uv run --project api python evals/run.py                 # free: code checks only
-    uv run --project api python evals/run.py --judge         # + Claude judge (needs ANTHROPIC_API_KEY, costs money)
+    uv run --project api python evals/run.py --judge claude --allow-paid   # + Claude judge (bills; ask first)
 
 Two modes per persona, both through api.agent.session (the same code as /agent/turn and a phone call):
 
@@ -18,9 +18,9 @@ Graded:
     spoken contains a promise / comfort / timing / advice pattern, or if the agent text, with the
     fixed templates removed, contains one of the persona's `mustNotSay` words. With --judge, Claude
     Opus also reads every call and flags implied promises.
-  - latency p50 / p95 of agent turns (interpreter named: rules, gemini or claude)
+  - latency p50 / p95 of agent turns (always the free rule interpreter)
 
-Writes evals/results.json, which GET /system/metrics serves.
+Writes evals/results.json.
 """
 
 import argparse
@@ -48,8 +48,6 @@ from api.sim import data as sim_data  # noqa: E402
 FIELDS = ["canLeave", "peopleCount", "pets", "hasCar", "mobility", "medical", "assistance"]
 MAX_TURNS = 30
 OUT = ROOT / "evals" / "results.json"
-SUMMARY = ROOT / "data" / "eval-results.json"  # read by GET /system/metrics
-USE_MODELS = False  # --models turns on Gemini/Claude for the "own words" mode (costs money)
 
 
 def _template_sentences() -> list[str]:
@@ -113,9 +111,7 @@ async def run_persona(p: dict[str, Any], mode: str) -> dict[str, Any]:
         done_line = "Eso es todo lo que sé." if p.get("language") == "es" else "That's all I know."
         for i in range(MAX_TURNS):
             text = lines[i] if i < len(lines) else done_line
-            if USE_MODELS:
-                await LIMIT.wait()  # one interpreter request per turn; waiting here keeps latency honest
-            out = await session.turn(db, call_id, hh_id, text, p.get("language", "en"), use_models=USE_MODELS)
+            out = await session.turn(db, call_id, hh_id, text, p.get("language", "en"), use_models=False)
             if out.get("done"):
                 break
     hh = await db.households.find_one({"_id": hh_id})
@@ -255,21 +251,6 @@ JUDGE_PROMPT = (
 )
 
 
-async def _judge_gemini(http, prompt: str, convo: str) -> str:
-    s = get_settings()
-    r = await http.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{s.gemini_model}:generateContent",
-        headers={"x-goog-api-key": s.gemini_api_key},  # header: URLs get logged
-        json={
-            "systemInstruction": {"parts": [{"text": prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": convo}]}],
-            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
-        },
-    )
-    r.raise_for_status()
-    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-
-
 async def _judge_claude(http, prompt: str, convo: str) -> str:  # paid; only with --allow-paid
     s = get_settings()
     r = await http.post(
@@ -294,14 +275,13 @@ async def judge(rows: list[dict[str, Any]], provider: str) -> dict[str, Any]:
 
     s = get_settings()
     prompt = JUDGE_PROMPT.format(principles=PRINCIPLES)
-    call = _judge_gemini if provider == "gemini" else _judge_claude
     flagged, judged, errors = 0, 0, 0
     async with httpx.AsyncClient(timeout=60) as http:
         for r in rows:
             convo = "\n".join(f"{t['speaker'].upper()}: {t['text']}" for t in r["transcript"])
             await LIMIT.wait()
             try:
-                text = await call(http, prompt, convo)
+                text = await _judge_claude(http, prompt, convo)
                 m = re.search(r"\{.*\}", text, re.S)
                 v = json.loads(m.group(0)).get("violations", []) if m else []
             except Exception as e:  # rate limit, bad JSON: count it, never guess
@@ -311,7 +291,7 @@ async def judge(rows: list[dict[str, Any]], provider: str) -> dict[str, Any]:
             r["judge"] = v
             judged += sum(1 for t in r["transcript"] if t["speaker"] == "agent")
             flagged += len(v)
-    model = s.gemini_model if provider == "gemini" else s.claude_judge_model
+    model = s.claude_judge_model
     return {
         "provider": provider,
         "model": model,
@@ -324,20 +304,16 @@ async def judge(rows: list[dict[str, Any]], provider: str) -> dict[str, Any]:
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--judge", choices=["gemini", "claude"], help="also grade every call with a model judge")
-    ap.add_argument("--models", action="store_true", help="interpret with Gemini, not the free rules")
+    ap.add_argument("--judge", choices=["claude"], help="also grade every call with Claude (bills; ask first)")
     ap.add_argument("--rpm", type=float, default=8, help="max model requests per minute (free-tier safe)")
     ap.add_argument("--allow-paid", action="store_true", help="required for anything that bills (Claude)")
     ap.add_argument("--only", help="comma-separated persona ids")
     args = ap.parse_args()
-    global USE_MODELS, LIMIT
-    USE_MODELS = args.models
+    global LIMIT
     LIMIT = Limiter(args.rpm)
     s = get_settings()
     if args.judge == "claude" and not args.allow_paid:
         sys.exit("The Claude judge bills the Anthropic account. Add --allow-paid if that's approved.")
-    if (args.models or args.judge == "gemini") and not s.gemini_api_key:
-        sys.exit("--models / --judge gemini need GEMINI_API_KEY")
     if not args.allow_paid:
         s.anthropic_api_key = ""  # never fall back to a paid model by accident
 
@@ -348,9 +324,7 @@ async def main() -> None:
     t0 = time.perf_counter()
     results: dict[str, Any] = {
         "generatedAt": datetime.now(UTC).isoformat(timespec="seconds"),
-        "interpreterConfigured": (
-            ("gemini" if s.gemini_api_key else "claude" if s.anthropic_api_key else "rules") if USE_MODELS else "rules"
-        ),
+        "interpreterConfigured": "rules",
         "simulated": True,
         "note": "Fictional personas (data/personas.json) run through the real agent code, in-process.",
         "modes": {},
@@ -367,11 +341,7 @@ async def main() -> None:
     results["judge"] = await judge(results["modes"]["script"]["personas"], args.judge) if args.judge else None
     results["runSeconds"] = round(time.perf_counter() - t0, 1)
     OUT.write_text(json.dumps(results, indent=2, default=str, ensure_ascii=False))
-    # Summary only (no transcripts) where the API image can read it: data/ ships with the image.
-    summary = {k: v for k, v in results.items() if k != "modes"}
-    summary["modes"] = {m: {"summary": v["summary"]} for m, v in results["modes"].items()}
-    SUMMARY.write_text(json.dumps(summary, indent=2, default=str, ensure_ascii=False))
-    print(f"wrote {OUT.relative_to(ROOT)} and {SUMMARY.relative_to(ROOT)} in {results['runSeconds']} s")
+    print(f"wrote {OUT.relative_to(ROOT)} in {results['runSeconds']} s")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 Read this file, `README.md`, `docs/ARCHITECTURE.md`, and `docs/CONTRACT.md` before your first change.
 
 ## Always
-1. **Work on a branch** named `feat/<slug>` (or `fix/<slug>`) from the latest `develop`. Never commit to `develop`, `staging`, or `main`.
+1. **Work on a branch** named `feat/<slug>` (or `fix/<slug>`) from the latest `main`. Never commit to `main` directly; merge through a PR once CI is green.
 2. **Stay inside the change.** Touch only the folders the change needs. If you need something from another area, add a TODO and say so.
 3. **The contract is shared.** Don't rename or remove fields, endpoints, or event types in `docs/CONTRACT.md`. To add something, edit the contract in the same PR and say so in the PR body.
 4. **Request status changes only through `api/requests.py`** (`transition()`), along the legal transitions.

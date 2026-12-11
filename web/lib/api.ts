@@ -33,10 +33,6 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 type Doc = { id: string } & Record<string, unknown>;
 
-/** GET /hazards/fire. Scenario input, not a forecast. */
-/** A typed address, geocoded: what Try it sends with the call. */
-export type Place = { address: string; lon: number; lat: number };
-
 /** GET /sim/evacuation. Minutes count from the warning (when the world was seeded). */
 export type Evacuation = {
   t0: string;
@@ -54,11 +50,12 @@ export type Evacuation = {
   error?: string;
 };
 
+/** GET /hazards/fire. Scenario input, not a forecast. */
 export type FireView = {
   runId: string;
   label: string;
   simulated: true;
-  source: "tiger" | "model";
+  source: "model";
   ignition: [number, number];
   ignitedAt: string;
   endsAt: string;
@@ -90,7 +87,7 @@ export const api = {
   openRequests: () => call<Doc[]>("GET", "/requests/open"),
   vehicles: () => call<Doc[]>("GET", "/vehicles"),
   hazards: () => call<{ hazards: Doc[]; closures: Doc[]; shelters?: Doc[]; zones?: Doc[] }>("GET", "/hazards"),
-  /** The simulated fire as of `at` (ISO; default now). Detections from Tiger Data when configured. */
+  /** The simulated fire as of `at` (ISO; default now), computed from the scenario's spread model. */
   fire: (at?: string) =>
     call<{ fire: FireView | null; reason?: string }>("GET", `/hazards/fire${at ? `?at=${encodeURIComponent(at)}` : ""}`),
   latestPlan: () => call<{ plan: Doc | null; assignments: Doc[] }>("GET", "/plans/latest"),
@@ -153,22 +150,6 @@ export const api = {
       "/plans/solve",
       { solver },
     ),
-  // system page
-  systemMetrics: () => call<SystemMetrics>("GET", "/system/metrics"),
-  // kiosk: this house becomes the visitor's phone, then we call it
-  // `place`: the visitor's own address (geocoded in the browser); the picked house moves there
-  kiosk: (householdId: string, phone: string, place?: Place | null) =>
-    call<{ callId: string; householdId: string; address: string }>("POST", "/calls/kiosk", {
-      householdId,
-      phone,
-      ...(place ?? {}),
-    }),
-  volunteer: (householdId: string, phone: string, place?: Place | null) =>
-    call<{ vehicleId: string; driverName: string; address: string; driverUrl: string }>("POST", "/vehicles/volunteer", {
-      householdId,
-      phone,
-      ...(place ?? {}),
-    }),
   // call floor
   calls: (limit = 100) => call<CallSummary[]>("GET", `/calls?limit=${limit}`),
   call: (id: string) => call<CallDetail>("GET", `/calls/${encodeURIComponent(id)}`),
@@ -198,40 +179,6 @@ export type Seats = {
 export type DriverRun = { vehicle: Doc; offers: RunStop[]; run: RunStop[]; shelters: Doc[]; seats?: Seats; now: string };
 
 export type StandIns = { voice: boolean; drivers: boolean; approval: boolean; fireZones: boolean; realCalls: boolean };
-
-type Latency = { p50: number | null; p95: number | null; turns: number };
-export type EvalSummary = {
-  personas: number;
-  callsCompleted: number;
-  fieldAccuracy: Record<string, number>;
-  overallFieldAccuracy: number | null;
-  roleAccuracy: number | null;
-  needAccuracy: number | null;
-  correctionsCaught: string;
-  honesty: { turnsJudged: number; turnsPassed: number; failures: number };
-  acks: { proposed: number; blocked: number };
-  latencyMs: Latency;
-  interpreters: string[];
-};
-export type SystemMetrics = {
-  live: {
-    calls: number;
-    latencyMs: { realPhone: Latency; standIns: Latency };
-    interpreter: Record<string, number>;
-    fallbacks: number;
-    acks: { proposed: number; blocked: number };
-  };
-  evals: {
-    generatedAt: string;
-    interpreterConfigured: string;
-    simulated: boolean;
-    modes: Record<"script" | "answers", { summary: EvalSummary }>;
-    judge: { model: string; agentLinesJudged: number; impliedPromises: number } | null;
-  } | null;
-  dispatch: Record<string, unknown> | null;
-  census: { reach: Record<string, number>; openRequests: Record<string, number>; duplicatesMerged: number };
-  audit: { id: string; kind: string; message: string; at: string }[];
-};
 
 export type HouseholdRecord = {
   canLeave?: "yes" | "no" | "unsure";

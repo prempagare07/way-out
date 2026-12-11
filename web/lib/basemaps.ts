@@ -38,15 +38,6 @@ export const RASTER: Partial<Record<Basemap, { layers: RasterLayer[]; attributio
   },
 };
 
-/** Shaded relief only (picker "terrain": drawn under our own canyon drawing). */
-export const RELIEF: { layers: RasterLayer[]; attribution: string } = {
-  layers: [{ url: `${ESRI}/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}`, maxzoom: 13 }],
-  attribution: "Relief © Esri, USGS",
-};
-
-export const tileUrl = (url: string, z: number, x: number, y: number) =>
-  url.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
-
 /** Remembered base map choice for one screen ("console", "picker"). */
 export function useBasemap(screen: string, fallback: Basemap = "map"): [Basemap, (b: Basemap) => void] {
   const key = `wayout.basemap.${screen}`;

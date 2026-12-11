@@ -64,7 +64,7 @@ flowchart LR
   end
   subgraph API[Way Out API · FastAPI]
     T["/agent/turn<br/>state machine + honesty guard"]
-    I[Interpreter<br/>Gemini Flash · Claude fallback]
+    I[Interpreter<br/>Claude Haiku · rule fallback]
     D[Dispatcher<br/>greedy, re-plans on change]
     H[Hazards<br/>closures, shelters, zones]
     W[WebSocket /live]
@@ -99,10 +99,9 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 | Layer | Choice |
 |---|---|
 | Voice and phone line | Cartesia Line (Python SDK, managed numbers) — `voice/` |
-| Interpretation | Gemini Flash (JSON schema output), Claude as fallback (Anthropic API or Amazon Bedrock) |
+| Interpretation | Claude Haiku 5.5 (JSON output), the rule parser as fallback |
 | API | Python 3.12, FastAPI, Motor — `api/` |
 | Database | MongoDB Atlas: geo queries, Vector Search (duplicate calls), change streams (`/live`) |
-| Zone watcher | TinyFish fetch of county Ready / Set / Go pages |
 | Web | Next.js 15, Tailwind 4, Zustand, MapLibre GL + react-map-gl + deck.gl, OpenFreeMap tiles (light/dark) — `web/` |
 | Hosting | API + phone agent (`/voice`): one Docker web service on Render (`render.yaml`). Web: Vercel |
 | CI/CD | GitHub Actions: lint + tests on every PR. Render and Vercel deploy on push to `main` |
@@ -111,14 +110,12 @@ The database schema, status machine, API and event types are in [`docs/CONTRACT.
 
 | Path | Who | What |
 |---|---|---|
-| `/` | Anyone | Try it: enter a phone number, tap a house, then either get called as that resident or join as a volunteer driver |
+| `/` | Anyone | The landing page: what Way Out does and how it works |
 | `/console` | Dispatcher | Live map (fire, homes by status, vehicles, routes, closures), requests by deadline, plan to approve, fleet, door-knock list, safety alerts |
 | `/calls` | Dispatcher | Every live call, its transcript and record filling in, latency per turn |
 | `/driver` | Drivers (phone, PWA) | Offer cards → Accept/Decline → every rider + seats left → "Picked up". Addresses open in the map app. SOS (hold), man-down |
 | `/driver/fleet` | Dispatcher / demo | Every driver's screen on one page, with their notifications as they happen |
-| `/system` | Anyone | Under the hood: latency, honesty rate, dispatch vs. baseline (simulated), audit trail |
-| `/drill` | Testing | A clearly labeled Way Out drill page with a test zone's Ready / Set / Go status, read by the zone watcher. Never styled as a county site |
-| `/report` | Anyone | Photo hazard reports (not built yet) |
+| `/about` | Anyone | Why it exists, what it won't do, and how the simulation works |
 
 The UI follows the system theme (light or dark) and has a manual toggle. Anything simulated carries a "simulated" label.
 
@@ -131,7 +128,6 @@ The UI follows the system theme (light or dark) and has a manual toggle. Anythin
 | Duplicate calls | Embeddings + Atlas Vector Search, then a rule check (same address ±50 m) | `api/agent/dedupe.py` |
 | Don't promise rescue | Status templates in code + an honesty guard on every agent line; evals over 40 personas | `api/agent/templates.py`, `api/agent/honesty.py`, `evals/` |
 | Man-down | Impact above a threshold *g* (DeviceMotion), then 10 s stillness → "Are you OK?" → 20 s → MAN DOWN | `web/app/driver/safety.ts` |
-| Impact estimate | Same simulated homes, fire and fleet run as a 911 queue vs. Way Out dispatch | `api/sim/compare.py`, [`docs/simulation.md`](docs/simulation.md) |
 
 ## Environments, branches, deploys
 
@@ -162,9 +158,9 @@ way-out/
 │  ├─ sim/      (simulated households, drivers, road model, impact comparison)
 │  └─ tests/
 ├─ voice/                  ← Cartesia Line agent (thin client → /agent/turn)
-├─ web/                    ← Next.js app (kiosk, console, calls, driver, system, drill)
+├─ web/                    ← Next.js app (landing, console, calls, driver)
 ├─ evals/                  ← persona runs, honesty + accuracy results
-├─ data/                   ← scenario.json, personas.json, population.md, sim-results.json, eval-results.json
+├─ data/                   ← scenario.json, personas.json, population.md
 ├─ infra/                  ← local Mongo (docker-compose.local.yml) and the Render + local-dev runbook
 ├─ render.yaml             ← Render Blueprint: the wayout-api web service
 └─ .github/workflows/      ← ci.yml
@@ -199,7 +195,7 @@ All configuration comes from environment variables; see [`.env.example`](.env.ex
 |---|---|
 | `ENV` | `dev` / `staging` / `prod`; picks the database name |
 | `MONGODB_URI` | Atlas or local replica set |
-| `ANTHROPIC_API_KEY`, `ALLOW_PAID_MODELS`, `CLAUDE_FALLBACK_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Claude Haiku interpreter (rule parser as fallback) |
 | `CARTESIA_API_KEY`, `CARTESIA_AGENT_ID`, `CARTESIA_FROM_NUMBER_ID` | Outbound calls |
 | `VOICE_MOUNT`, `VOICE_KEY`, `PUBLIC_API_URL`, `DEFAULT_HOUSEHOLD_ID` | Phone agent at `/voice/<VOICE_KEY>` |
 | `INTERNAL_TOKEN` | Shared secret between the voice agent and the API |
