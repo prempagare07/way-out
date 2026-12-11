@@ -44,9 +44,17 @@ AGENTS.md was written for a team of four. For solo work:
 - Local MongoDB: `docker compose -f infra/docker-compose.local.yml up -d`, then use `MONGODB_URI=mongodb://localhost:27017/?directConnection=true`.
 - API: `uv sync --project api && uv run --project api uvicorn api.main:app --reload --port 8000` (docs at :8000/docs).
 - Web: `cd web && pnpm i && pnpm dev` (http://localhost:3000, with `NEXT_PUBLIC_API_URL=http://localhost:8000`).
-- Checks: use the `verify` skill. Tests use an in-memory mock Mongo unless `MONGODB_TEST_URI` is set. Or run
-  `cd api && uv run ruff check . && uv run ruff format --check . && uv run pytest -q` and
-  `cd web && pnpm lint && pnpm typecheck`.
+- Checks: use the `verify` skill, or run `scripts/verify.sh [api|web|all|changed]` (default `changed`). It prints one line per check and only the tail of a failure. Tests use an in-memory mock Mongo unless `MONGODB_TEST_URI` is set.
+
+## Checks and reviews
+
+- `verify` on every commit (it's cheap).
+- `/code-review` once per PR at medium effort; high only for PRs that touch auth, dispatch or admin.
+- `/security-review` only when a PR touches auth, API routes or user input.
+- `/simplify` weekly, not per PR.
+- Run the tests against real MongoDB (`scripts/verify.sh --real-db`) when a change touches requests, assignments, dispatch or the database layer: only a real database proves atomic accept.
+- Never skip, weaken or delete a test to get a pass. If a test looks wrong, say why and ask Prem.
+- Search with grep/rg before reading. Read large files with offset/limit, never whole. Pipe long command output through tail or grep.
 
 ## Budget rules
 
