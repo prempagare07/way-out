@@ -2,6 +2,7 @@ import base64
 import json
 import time
 
+import jwt
 import pytest
 from fastapi import HTTPException
 
@@ -130,3 +131,41 @@ async def test_optional_principal_bad_token_401():
     with pytest.raises(Unauthenticated):
         await optional_principal("Bearer junk")
     assert (await optional_principal(f"Bearer {token_for('driver')}")).role == "driver"
+
+
+def test_jwks_down_is_401_and_logged(monkeypatch, caplog):
+    def boom(token):
+        raise jwt.PyJWKClientConnectionError("down: secret-url")
+
+    monkeypatch.setattr("api.core.identity._signing_key", boom)
+    with pytest.raises(Unauthenticated) as e:
+        verify_token(token_for("admin"))
+    assert e.value.status_code == 401
+    assert "PyJWKClientConnectionError" in caplog.text
+    assert "secret-url" not in caplog.text
+
+
+def test_unexpected_error_is_401_and_logged_by_type(monkeypatch, caplog):
+    def boom(token):
+        raise RuntimeError("tok-leak")
+
+    monkeypatch.setattr("api.core.identity._signing_key", boom)
+    with pytest.raises(Unauthenticated):
+        verify_token(token_for("admin"))
+    assert "RuntimeError" in caplog.text
+    assert "tok-leak" not in caplog.text
+
+
+async def test_dependency_runs_off_the_loop(monkeypatch):
+    import threading
+
+    seen = []
+    real = verify_token
+
+    def spy(token):
+        seen.append(threading.current_thread())
+        return real(token)
+
+    monkeypatch.setattr("api.core.identity.verify_token", spy)
+    await current_principal(f"Bearer {token_for('driver')}")
+    assert seen and seen[0] is not threading.main_thread()

@@ -1,5 +1,6 @@
 """Verify WorkOS access tokens (RS256, checked against the WorkOS JWKS) and expose the caller."""
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -7,11 +8,15 @@ from typing import Literal, get_args
 
 import jwt
 from fastapi import Header, HTTPException, status
+from starlette.concurrency import run_in_threadpool
 
 from api.core.config import get_settings
 
 Role = Literal["admin", "operator", "driver", "resident"]
 ROLES: frozenset[str] = frozenset(get_args(Role))
+
+
+log = logging.getLogger(__name__)
 
 
 class Unauthenticated(HTTPException):
@@ -29,7 +34,7 @@ class Principal:
 
 @lru_cache
 def _jwks_client(client_id: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(f"https://api.workos.com/sso/jwks/{client_id}", cache_keys=True, lifespan=3600)
+    return jwt.PyJWKClient(f"https://api.workos.com/sso/jwks/{client_id}", cache_keys=True, lifespan=3600, timeout=5)
 
 
 def _signing_key(token: str):
@@ -49,7 +54,13 @@ def verify_token(token: str) -> Principal:
             issuer=f"https://api.workos.com/user_management/{s.workos_client_id}",
             options={"require": ["exp", "iat", "sub", "sid"], "verify_aud": False},
         )
-    except Exception:  # bad signature, expired, wrong issuer, JWKS down: all the same to the caller
+    except jwt.PyJWKClientConnectionError as e:
+        log.warning("WorkOS JWKS unreachable (%s); refusing token", type(e).__name__)
+        raise Unauthenticated("invalid token") from None
+    except jwt.PyJWTError:  # bad signature, expired, wrong issuer, unknown key: the normal 401
+        raise Unauthenticated("invalid token") from None
+    except Exception as e:  # a bug or outage: fail closed, log the type only (never the token)
+        log.warning("unexpected error verifying token (%s); refusing token", type(e).__name__)
         raise Unauthenticated("invalid token") from None
     if claims.get("client_id") != s.workos_client_id:
         raise Unauthenticated("invalid token")
@@ -73,9 +84,9 @@ async def current_principal(authorization: str = Header(default="")) -> Principa
     token = _bearer(authorization)
     if token is None:
         raise Unauthenticated()
-    return verify_token(token)
+    return await run_in_threadpool(verify_token, token)
 
 
 async def optional_principal(authorization: str = Header(default="")) -> Principal | None:
     token = _bearer(authorization)
-    return verify_token(token) if token else None
+    return await run_in_threadpool(verify_token, token) if token else None
