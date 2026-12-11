@@ -177,3 +177,23 @@ async def test_prod_has_no_sim_routes(db, monkeypatch):
 
 async def test_dev_keeps_sim_routes(client):
     assert (await client.get("/sim/control")).status_code != 404
+
+
+@pytest.mark.parametrize("env,on", [("prod", False), ("dev", True)])
+async def test_prod_ignores_stored_stand_ins(db, monkeypatch, env, on):
+    """A drive test leaves flags in the database. Prod has no route to reset them, so it must not act on them."""
+    from api.agent import dialer
+    from api.dispatch.loop import sim_control
+    from api.sim import drivers
+
+    monkeypatch.setattr(get_settings(), "env", env)
+    await db.simControl.insert_one(
+        {"_id": "sim", "standIns": {"drivers": True, "approval": True, "voice": True, "realCalls": False}}
+    )
+    flags = await sim_control(db)
+    assert (flags["drivers"], flags["approval"], flags["voice"]) == (on, on, on)
+    assert (await drivers.control(db))[0] is on
+    assert await dialer._voice_standins_on(db) is on
+    # Real calls stay off in every env: ignoring a stored "off" could ring real phones.
+    assert flags["realCalls"] is False
+    assert await dialer.real_calls_on(db) is False

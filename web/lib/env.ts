@@ -9,9 +9,9 @@ let simAllowed: Promise<boolean> | null = null;
 function checkSim(): Promise<boolean> {
   simAllowed ??= api.health().then(
     (h) => h.env !== "prod",
-    () => {
-      simAllowed = null; // API not up yet: ask again next time
-      return false;
+    (e) => {
+      simAllowed = null; // API not up yet: ask again
+      throw e;
     },
   );
   return simAllowed;
@@ -22,9 +22,18 @@ export function useSimAllowed(): boolean {
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {
     let off = false;
-    void checkSim().then((v) => !off && setAllowed(v));
+    let retry: ReturnType<typeof setTimeout>;
+    const ask = () =>
+      void checkSim().then(
+        (v) => !off && setAllowed(v),
+        () => {
+          if (!off) retry = setTimeout(ask, 3000);
+        },
+      );
+    ask();
     return () => {
       off = true;
+      clearTimeout(retry);
     };
   }, []);
   return allowed;

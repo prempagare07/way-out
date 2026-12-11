@@ -180,7 +180,7 @@ The API no longer reads `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL`, `FIRMS_MAP_KE
 1. **Local:** start local Mongo, the API and the web app (see CLAUDE.md or `/dev-up`). `curl localhost:8000/health` returns `ok:true`; the console loads and seeding works.
 2. **Code prep** (Prompt 1): `docker build -f api/Dockerfile .` succeeds from the repo root. The container answers `/health` on `$PORT`, and `/voice/<VOICE_KEY>/status` answers if the voice agent is mounted.
 3. **Atlas:** cluster, user, backups. The Render IPs come in step 4, then allowlist them.
-4. **Render Blueprint** with the env values. The deploy is green, and `curl https://<api-url>/health` shows `"env":"prod"` and the commit sha. Seeding a small world (200 homes) works.
+4. **Render Blueprint** with the env values. The deploy is green, and `curl https://<api-url>/health` shows `"env":"prod"` and the commit sha. `/sim/*` is a 404 (the simulator is dev only).
 5. **Vercel** with `NEXT_PUBLIC_API_URL`; set `CORS_ORIGINS` on Render. The console on the Vercel URL shows live updates, and there are no CORS errors in the browser console.
 6. **Cartesia:** run `cartesia connect`. A test call to your own phone from the console works end to end (wake the service first on Free).
 7. **Sentry + UptimeRobot.** Throw a test error and see it in Sentry. The monitors show Up.

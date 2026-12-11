@@ -63,3 +63,11 @@ test("prod: the landing page never calls /sim", async ({ page }) => {
   expect(simCalls).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("dev: a failed /health is asked again, so the sim controls still appear", async ({ page }) => {
+  await mockApi(page, "dev");
+  let failures = 1;
+  await page.route(`${API}/health`, (route) => (failures-- > 0 ? route.abort() : route.fallback()));
+  await page.goto("/console");
+  await expect(page.getByRole("button", { name: "Seed" })).toBeVisible({ timeout: 20_000 });
+});

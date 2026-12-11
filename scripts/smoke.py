@@ -100,7 +100,7 @@ async def check_env(base: str, env: str | None, sha: str | None, flow: bool, all
             if env == "prod" and not allow_prod:
                 rep.bad("--flow on prod", "refused (writes data). Pass --allow-prod if you mean it")
             else:
-                await ride_flow(c, rep)
+                await ride_flow(c, rep, seed=env != "prod")
                 await asyncio.sleep(1.5)
                 kinds = sorted({e["type"] for e in events if not e["type"].startswith("_")})
                 if any(k in kinds for k in ("request.updated", "assignment.updated")):
@@ -112,11 +112,12 @@ async def check_env(base: str, env: str | None, sha: str | None, flow: bool, all
         listener.cancel()
 
 
-async def ride_flow(c: httpx.AsyncClient, rep: Report) -> None:
+async def ride_flow(c: httpx.AsyncClient, rep: Report, seed: bool = True) -> None:
     """One ride through every core rule. Stops at the first step that isn't built or fails."""
     print(f"  {DIM}ride flow{END}")
     # Seed and solve may not be built yet; carry on if a plan already exists some other way.
-    rep.check("POST /sim/seed?scenario=pocket-fire", await c.post("/sim/seed", params={"scenario": "pocket-fire"}))
+    if seed:  # prod serves no /sim
+        rep.check("POST /sim/seed?scenario=pocket-fire", await c.post("/sim/seed", params={"scenario": "pocket-fire"}))
     rep.check("POST /plans/solve", await c.post("/plans/solve", json={"solver": "greedy"}))
     res = await c.get("/plans/latest")
     proposed = [a for a in res.json().get("assignments", []) if a.get("status") == "proposed"]
