@@ -12,10 +12,11 @@ Without --url it seeds one fake household in an in-memory Mongo and runs the rea
 import argparse
 import asyncio
 import json
-import os
 import uuid
 
 import httpx
+
+from api.core.config import get_settings
 
 
 async def _in_process(lang: str, address: str, show: bool) -> None:
@@ -64,10 +65,13 @@ async def _in_process(lang: str, address: str, show: bool) -> None:
     print("request:", json.dumps(req and {k: req[k] for k in ("status", "need", "priority", "escalation")}))
 
 
+def _auth_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {get_settings().internal_token}"}
+
+
 async def _remote(url: str, household: str, lang: str, show: bool) -> None:
-    token = os.environ.get("INTERNAL_TOKEN", "dev-token-change-me")
     call_id = f"call_{uuid.uuid4().hex[:8]}"
-    async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=10) as http:
+    async with httpx.AsyncClient(base_url=url, headers=_auth_headers(), timeout=10) as http:
         r = await http.post("/agent/start", json={"householdId": household, "callType": "outbound", "callId": call_id})
         r.raise_for_status()
         _print(r.json())
