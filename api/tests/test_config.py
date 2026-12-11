@@ -50,6 +50,7 @@ def test_prod_error_never_includes_values():
 def test_dev_allows_defaults(monkeypatch):
     monkeypatch.delenv("INTERNAL_TOKEN")
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("WORKOS_CLIENT_ID")
     s = Settings(_env_file=None, env="dev")
     assert s.cors_origins == "*" and s.internal_token == "dev-token-change-me" and s.workos_client_id == ""
 

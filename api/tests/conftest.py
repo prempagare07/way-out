@@ -9,6 +9,9 @@ import uuid
 os.environ.setdefault("ENV", "test")
 os.environ["RUN_WORKERS"] = "false"
 os.environ["INTERNAL_TOKEN"] = "test-token"
+os.environ["WORKOS_CLIENT_ID"] = "client_test"
+os.environ["WORKOS_ORGANIZATION_ID"] = "org_test"
+os.environ["WORKOS_API_KEY"] = ""
 # Tests never call real services, even if a developer's .env has keys (env vars override .env).
 for _k in (
     "ANTHROPIC_API_KEY",
@@ -23,6 +26,22 @@ from api.core import db as dbmod  # noqa: E402
 from api.core.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _test_jwks(monkeypatch):
+    """Token verification uses the test RSA key, never the real WorkOS JWKS."""
+    from api.core import identity
+    from api.tests.factories import TEST_PUBLIC_KEY
+
+    monkeypatch.setattr(identity, "_signing_key", lambda token: TEST_PUBLIC_KEY)
+
+
+@pytest.fixture
+def token_for():
+    from api.tests.factories import token_for as _token_for
+
+    return _token_for
 
 
 @pytest.fixture
