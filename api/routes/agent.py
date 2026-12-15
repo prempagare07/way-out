@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from api.agent import session
 from api.core.auth import require_internal_token
+from api.core.config import get_settings
 from api.core.db import get_db
 from api.core.util import new_id
 
@@ -35,10 +36,14 @@ async def agent_start(body: StartBody) -> dict:
     """→ {say: [str], stage, callId, householdId, callType}
 
     Which call is this? In order: the call we dialed (matched by Cartesia's call id), then the
-    household with the caller's number (inbound), then the ids the voice agent sent.
+    household with the caller's number (inbound). The ids in the body count only in dev and test (S10):
+    anywhere else the token must not be a way to act as any household.
     """
     db = get_db()
-    call_id, household_id, call_type = body.callId, body.householdId, body.callType
+    # Body ids are the dev/test fallback only; otherwise start from nothing and resolve on the server.
+    trust_body = get_settings().env in ("dev", "test")
+    call_id, household_id = (body.callId, body.householdId) if trust_body else (None, None)
+    call_type = body.callType
     if body.cartesiaCallId:
         ours = await db.calls.find_one({"cartesiaCallId": body.cartesiaCallId})
         if ours:
@@ -60,4 +65,8 @@ async def agent_turn(body: TurnBody) -> dict:
 
     interpreter (api/agent/interpreter.py) → state machine (flow.py) → templates.py → honesty.py
     """
-    return await session.turn(get_db(), body.callId, body.householdId, body.text, body.language)
+    db = get_db()
+    # Only a call that /agent/start recorded for this very household may take turns.
+    if not await db.calls.find_one({"_id": body.callId, "householdId": body.householdId}, {"_id": 1}):
+        raise HTTPException(409, "no started call matches this callId and householdId")
+    return await session.turn(db, body.callId, body.householdId, body.text, body.language)

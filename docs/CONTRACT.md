@@ -178,8 +178,8 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 
 | Method | Path | Body → Response |
 |---|---|---|
-| POST | `/agent/start` | `{householdId, callType: outbound\|callback\|inbound, callId}` → `{say: [str], stage}` |
-| POST | `/agent/turn` | `{callId, householdId, text, language}` → `{say: [str], stage, done, record, requestStatus}` |
+| POST | `/agent/start` | `{cartesiaCallId?, callerPhone?, callType, householdId?, callId?}` → `{say: [str], stage, callId, householdId, callType}`. The server picks the household: the call we dialed (matched by `cartesiaCallId`), else the real household with `callerPhone` (inbound). `householdId`/`callId` in the body are honored only when `ENV` is `dev` or `test`; otherwise no match is `404`. |
+| POST | `/agent/turn` | `{callId, householdId, text, language}` → `{say: [str], stage, done, record, requestStatus}`. `409` unless `/agent/start` recorded a call with this `callId` for this `householdId`. |
 | POST | `/calls/dial` | `{householdId}` → `{callId}` (real call via Cartesia, or stand-in). A real household without `consent.calls: true` → `409 "no consent to automated calls"` |
 | GET | `/calls?limit=` | → `[call summary + household]`, most recently active first |
 | GET | `/calls/{id}` | → call summary + `turns` + open `request` |
