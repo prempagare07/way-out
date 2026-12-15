@@ -135,7 +135,7 @@ Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`
 | internal_or_ops | `POST /zones/{zone_id}/status` |
 
 - **Owner check:** a driver may act only on the vehicle whose `ownerUserId` is their user ID (an offer counts as its vehicle's). Anything else is `403`, written to `audit` as `kind: "denied"`.
-- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}` and `GET /requests/open` write one `audit` doc per call, `{userId, role, kind, ids, at}`, with `count` and the first 100 household IDs shown (`truncated: true` when cut; never the data).
+- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `GET /requests/open`, `GET /vehicles` (vehicle IDs) and, for ops only, `GET /vehicles/{vehicle_id}/run` (kind `run`) write one `audit` doc per call, `{userId, role, kind, ids, at}`, with `count` and the first 100 household IDs shown (`truncated: true` when cut; never the data).
 - Rule `signed_in` (a valid token, even without a role yet) exists for the account routes that come next.
 
 ### Endpoints

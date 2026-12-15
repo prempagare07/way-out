@@ -185,6 +185,33 @@ async def test_ops_view_of_households_is_audited(db, client):
     assert v["count"] == 1 and "truncated" not in v
 
 
+async def test_ops_view_of_a_run_is_audited_but_not_the_drivers_own(db, client, anon_client):
+    v = await make_vehicle(db, ownerUserId="user_driver")
+    r1 = await make_request(db, status="offered")
+    r2 = await make_request(db, status="driver_accepted")
+    await make_assignment(db, r1["_id"], v["_id"], status="offered")
+    await make_assignment(db, r2["_id"], v["_id"], status="accepted")
+
+    assert (await client.get(f"/vehicles/{v['_id']}/run")).status_code == 200
+    runs = [d async for d in db.audit.find({"kind": "run"})]
+    assert len(runs) == 1 and runs[0]["role"] == "operator"
+    assert sorted(runs[0]["ids"]) == sorted([r1["householdId"], r2["householdId"]]) and runs[0]["count"] == 2
+
+    h = {"Authorization": f"Bearer {token_for('driver', user_id='user_driver')}"}
+    assert (await anon_client.get(f"/vehicles/{v['_id']}/run", headers=h)).status_code == 200
+    assert await db.audit.count_documents({"kind": "run"}) == 1
+    assert await db.audit.count_documents({"userId": "user_driver"}) == 0
+
+
+async def test_ops_view_of_vehicle_positions_is_audited(db, client):
+    a, b = await make_vehicle(db), await make_vehicle(db)
+    assert (await client.get("/vehicles")).status_code == 200
+    views = [d async for d in db.audit.find({"kind": "vehicles"})]
+    assert (
+        len(views) == 1 and views[0]["role"] == "operator" and sorted(views[0]["ids"]) == sorted([a["_id"], b["_id"]])
+    )
+
+
 async def test_big_views_store_a_count_and_the_first_100_ids(db, client):
     homes = [await make_household(db) for _ in range(105)]
     assert len((await client.get("/households")).json()) == 105
