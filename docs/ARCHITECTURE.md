@@ -35,8 +35,10 @@ Five rules hold the whole design together:
 | Actor | Device | Screen / channel | What they do |
 |---|---|---|---|
 | Resident | Any phone, including a landline | Phone call (Cartesia) | Answers questions, hears honest updates |
-| Dispatcher | Laptop | `/console`, `/calls` | Watches the map, approves plans, closes roads, reads safety alerts |
-| Driver | Smartphone | `/driver` (PWA) | Accepts offers, follows the run, confirms pickups, sends SOS |
+| Resident (signed in, role `resident`) | Phone or laptop | `/me`, `/me/drive` | Registers their household, needs, phone and call consent; applies to drive |
+| Dispatcher (role `operator`) | Laptop | `/console`, `/calls`, `/console/drivers` | Watches the map, approves plans, closes roads, reads safety alerts, approves driver applications |
+| Admin (role `admin`) | Laptop | `/admin`, plus everything an operator has | Invites operators and admins |
+| Driver (role `driver`) | Smartphone | `/driver` (PWA) | Accepts offers, follows the run, confirms pickups, sends SOS (own vehicle only) |
 | County | Alert feed or dispatcher | `POST /zones/{id}/status` | Changes zone status (Ready / Set / Go) |
 | Visitor | Phone or laptop | `/`, `/about` | Reads how it works and the simulated results |
 
@@ -276,6 +278,36 @@ flowchart LR
 
 ---
 
+### 6.7 Sign-in and roles (WorkOS AuthKit)
+
+One WorkOS organization, "Way Out", per WorkOS environment. Every account is a member with exactly one role: `admin`, `operator`, `driver` or `resident` (new members get `resident`). WorkOS puts the role in the access token, so the API never looks it up per request.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant W as Web (Next.js + AuthKit)
+  participant WO as WorkOS (hosted AuthKit)
+  participant API as API
+
+  B->>W: GET /console (signed out)
+  W-->>B: redirect /login → WorkOS sign-in page
+  B->>WO: email + password, or an email code
+  WO-->>B: redirect /callback?code=…
+  B->>W: /callback: code → sealed session cookie (WORKOS_COOKIE_PASSWORD)
+  W->>API: /welcome: POST /me/join (Bearer access token)
+  API->>WO: membership in "Way Out" (create as resident; ADMIN_EMAILS → admin)
+  W->>WO: refresh the session scoped to the organization → token now carries `role`
+  W-->>B: redirect to the role's screen (/admin, /console, /driver, /me)
+  B->>API: REST calls with Authorization: Bearer <access token>
+  B->>API: /live: first frame {type:"auth", token} → {type:"ready", role}
+```
+
+- **Web:** `web/middleware.ts` sends any signed-out visitor to sign-in, except the public pages (`/`, `/about`, `/login`, `/signup`, `/callback`). Each page calls `requireRole(...)` (`web/lib/auth.ts`): a wrong role is sent to its own screen, never shown a 403 page. `ApiAuth` hands the access token to `web/lib/api.ts`, which refreshes it once on a 401.
+- **API:** `api/core/identity.py` verifies the token (RS256 against the WorkOS JWKS for `WORKOS_CLIENT_ID`, issuer, `client_id`) and takes the role only when `org_id` is `WORKOS_ORGANIZATION_ID`. `api/core/access.py` holds one row per route (CONTRACT §2 Access); a route with no row is refused. Handlers add ownership checks: a driver's own vehicle and assignments, a resident's own household.
+- **Role changes** (an approved driver, an invited operator) are written to WorkOS by the API only. They show on the person's next session refresh; `/live` reloads its state when a renewed token carries a different role.
+- **`/live`:** the token goes in the first frame, never the URL. The server closes 4401 at the token's `exp` unless the client renews it on the same socket, and sends each role only the events it may see.
+- `INTERNAL_TOKEN` is now only for the phone agent and server-to-server calls (`/agent/*`, `/persona/*`, `POST /zones/{id}/status`).
+
 ## 7. State machines
 
 ### 7.1 Ride request
@@ -334,6 +366,7 @@ stateDiagram-v2
 - The web app keeps one socket open (`web/lib/live.ts`) and writes events into a Zustand store per collection. Components render from the store, so the map, lists, and counters all move together.
 - `vehicle.moved` is throttled to at most 2 events per second per vehicle.
 - If the socket drops, the client reconnects with backoff and re-fetches the current state over REST, so nothing is missed.
+- The socket signs in with its first frame (§6.7) and renews the token about a minute before it expires, on the same socket. Each role gets only its own events: ops see everything; a driver sees their own vehicle, its offers and rides, and their household; a resident sees their own household and its request. Everyone sees the shared hazard and zone events.
 
 ---
 
@@ -405,10 +438,11 @@ flowchart LR
 | Env | Branch | Web | API | DB |
 |---|---|---|---|---|
 | Local | any | `localhost:3000` | `localhost:8000` | local Docker MongoDB (`wayout_dev`) |
-| Preview | PR branches | Vercel preview URL | prod API | `wayout_prod` (previews use the prod API) |
+| Preview | PR branches | Vercel preview URL | prod API | `wayout_prod` (previews use the prod API; sign-in isn't registered for preview URLs) |
 | Production | `main` | Vercel | Render (`render.yaml`) | `wayout_prod` |
 
 - `GET /health` returns `{env, version, gitSha}`. Check it after every deploy.
+- WorkOS: Staging for local and CI, Production for the live app. CI's `roles` job signs in one Staging test user per role (MIGRATION §2–3).
 - Secrets live in Render and Vercel environment settings, never in git. See [`MIGRATION.md`](MIGRATION.md).
 - Rollback: redeploy the previous commit from the Render and Vercel dashboards.
 
@@ -425,6 +459,8 @@ flowchart LR
 | WebSocket drops | Client reconnects and re-fetches over REST | Connection dot in the top bar |
 | Two drivers accept at once | Exactly one wins. The other sees "Assignment changed" | Audit log `stale_accept_rejected` |
 | Duplicate callback | Unique key ignores it | Audit log entry |
+| WorkOS keys (JWKS) unreachable | Tokens the API hasn't verified are refused (401); nothing is let through | `WorkOS JWKS unreachable` warning in the API log |
+| Access token expires | REST refreshes once and retries; `/live` renews on the same socket, or reconnects after a 4401 | No visible change; sign-in again only if the session itself ended |
 
 ---
 
@@ -440,7 +476,8 @@ flowchart LR
 ## 16. Security and privacy
 
 - Simulated households use **fictional people only**. Real rider data would belong to the agency, under its authority.
-- `/agent/*` and webhooks need a shared bearer token. The driver app identifies the vehicle by link; a real deployment would add sign-in.
+- Every person signs in (WorkOS AuthKit) and has one role; the API checks a route → role table on every request and on `/live` (§6.7). Drivers act only on their own vehicle; residents see only their own household. Every ops view of people's homes or locations (households, requests, vehicles, runs, driver applications) is written to the `audit` collection.
+- `/agent/*`, `/persona/*` and webhooks need the shared `INTERNAL_TOKEN`; prod refuses to start with the default. The phone agent resolves the household on the server, never from ids the caller sends.
 - Phone numbers and transcripts would be deleted a fixed time after an incident closes (not built yet).
 - No individual risk scores are shown on screen. The door-knock order uses a transparent score, and nobody is skipped.
 

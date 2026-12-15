@@ -56,6 +56,7 @@ dropped, so they aren't re-raised.
   - **Also open, missing from PRODUCT-CLEANUP:** `/requests/{id}/close` and `/requests/{id}/escalate` (`api/routes/ride_requests.py:38-63`).
 - The default `INTERNAL_TOKEN` (`api/core/config.py:56`) is accepted in prod. If it's left unset on Render, `/agent/*`, `/persona/*` (the phone directory) and `POST /zones/{id}/status` open to anyone.
 - The `CORS_ORIGINS=*` default (`api/core/config.py:57`). Low impact: no credentials are sent.
+- **Status:** closed on `feat/auth-roles`. Every route has a row in the access table (`api/core/access.py`; a route without one is refused): `/calls*`, `/assignments/*`, `/vehicles/*`, `/plans/solve`, `/roads/closures` and `/requests/{id}/close|escalate` need a signed-in operator or admin (drivers only on their own vehicle). The sim router isn't registered in prod (`chore/gate-sim`), `/zones/{id}/drill*` went in Phase 1, and prod refuses to start with the default `INTERNAL_TOKEN` or `CORS_ORIGINS=*`. Tests: `test_access.py::test_access_matrix`, `test_config.py`, `test_core.py::test_prod_has_no_sim_routes`.
 
 ### Dependencies
 
@@ -87,8 +88,10 @@ dropped, so they aren't re-raised.
 **S9. The Cartesia SDK logs its full start message at INFO.** That includes the per-call `agent_token`, so it reaches Render logs (`line/voice_agent_app.py:243`, third-party code). Low impact; noted for the logging work.
 
 **S10. `INTERNAL_TOKEN` can act as any household (follow-up, contract change).** `/agent/start` falls back to the `householdId` and `callId` the caller sends when Cartesia's call id matches no call we placed (`api/routes/agent.py:36-54`), and `/agent/turn` doesn't check that the pair matches a started call. So the token, or now the voice key, is "act as any household". Fix: resolve the household on the server only (from `cartesiaCallId` or the caller's number), drop the id fallback outside dev/test, and update `docs/CONTRACT.md` for `/agent/*`.
+- **Status:** closed on `feat/auth-roles`. Outside dev and test, `/agent/start` resolves the household on the server only (our call by `cartesiaCallId`, then the caller's number) and ignores the ids in the body; `/agent/turn` takes turns only for a call `/agent/start` recorded for that household. Tests: `test_agent.py::test_start_ignores_body_household_in_prod`, `test_start_resolves_inbound_by_caller_phone_in_prod`.
 
 **S11. The default token is hardcoded a second time** at `api/agent/chat.py:68`, instead of reading `get_settings().internal_token`. Fold it into Prompt 2's "refuse the default token in prod".
+- **Status:** closed on `feat/auth-roles`. `api/agent/chat.py` reads `get_settings().internal_token`, and prod refuses to start with the default.
 
 **S12. A volunteer with no name is shown as "You (…1234)"** (`api/routes/vehicles.py:212`): the last four digits of their phone, on every open read and `/live`. It looks deliberate (so a visitor can find their car), so it's a product call. A digit-free default would close it.
 
@@ -150,6 +153,6 @@ Small branches in order, each stacked on the one before. Each runs `verify` befo
    - `usedforsecurity=False` on the two SHA1 calls.
    - Remove the three `pnpm.overrides` in `web/package.json` after the `next` / `eslint-config-next` 16 upgrade (its own `feat/` branch). Drop them one at a time and run `pnpm audit` after each, because the new `@typescript-eslint` may still want vulnerable `minimatch` 10. `engines.node >=20` is there because `minimatch` 11 needs Node 20+. Later, `chore/ci-audit`: run `pnpm audit` and `pip-audit` in CI (non-blocking or weekly, with S6 ignored by id), so the next advisory isn't caught by hand.
    - S6 is accepted with the reason above. S7 is your machine.
-4. **Not in this audit's branches (S3, S4, S10, S11):** they're Prompt 2 (`fix/lock-down-endpoints`) and PRODUCT-CLEANUP Phase 2. Add `/requests/{id}/close|escalate`, S10 and S11 to that prompt's list.
+4. **Not in this audit's branches (S3, S4, S10, S11):** all closed since. S3 on `chore/remove-hackathon`; S4 (with `/requests/{id}/close|escalate`), S10 and S11 on `feat/auth-roles`.
 5. **`chore/dead-code` (D2):** drop the 12 needless `export`s in `web/`. Later, after PRODUCT-CLEANUP Phase 1 removes `/try` and `/results`: add `web/knip.json` (ignore the two D3 false positives) and a `knip` step in CI so unused exports don't creep back.
 6. **`refactor/dedupe` (P1, P2):** one simulated-household builder in `api/sim/`, and the two shared test fixtures in `conftest.py`.

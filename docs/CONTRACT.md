@@ -148,7 +148,7 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 
 ## 2. HTTP API (FastAPI, prefix none, JSON)
 
-Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`, copied below). Signed-in calls send `Authorization: Bearer <WorkOS access token>`; the role comes from the token (`admin`, `operator`, `driver`, `resident`). `/agent/*`, `/persona/*` and webhooks use `Authorization: Bearer $INTERNAL_TOKEN` instead. A missing, malformed or invalid token is `401` (`WWW-Authenticate: Bearer`); a valid token whose role the route doesn't allow is `403`. A route with no row is refused.
+Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`, copied below). Signed-in calls send `Authorization: Bearer <WorkOS access token>`; the role comes from the token (`admin`, `operator`, `driver`, `resident`). The token must be RS256-signed by the WorkOS environment's JWKS for `WORKOS_CLIENT_ID`, with issuer `https://api.workos.com/user_management/<WORKOS_CLIENT_ID>` and a matching `client_id` claim (there is no `aud`); its `role` counts only when its `org_id` is `WORKOS_ORGANIZATION_ID`, otherwise the caller is signed in with no role (only the signed_in routes). The web app gets the token from its AuthKit session and scopes the session to the organization after `POST /me/join`. `/agent/*`, `/persona/*` and webhooks use `Authorization: Bearer $INTERNAL_TOKEN` instead. A missing, malformed or invalid token is `401` (`WWW-Authenticate: Bearer`); a valid token whose role the route doesn't allow is `403`. A route with no row is refused.
 
 ### Access
 
