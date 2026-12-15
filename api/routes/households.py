@@ -29,8 +29,10 @@ async def list_households(request: Request, zoneId: str | None = Query(default=N
 
 
 async def zone_for(db, lon: float, lat: float) -> str | None:
-    """The evacuation zone whose outline holds this point, or None (outside every zone: not dialed)."""
-    async for z in db.zones.find({}, {"polygon": 1}):
+    """The real evacuation zone whose outline holds this point, or None (not dialed by zone).
+
+    Simulated zones are skipped: the simulated fire moves them to SET/GO, and that must never ring a real phone."""
+    async for z in db.zones.find({"simulated": {"$ne": True}}, {"polygon": 1}):
         rings = ((z.get("polygon") or {}).get("coordinates")) or []
         if rings and inside((lon, lat), [tuple(p) for p in rings[0]]):
             return z["_id"]

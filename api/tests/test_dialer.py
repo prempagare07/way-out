@@ -168,7 +168,7 @@ async def test_dial_endpoint(client, db):
     await dialer.drain()
     assert (await db.households.find_one({"_id": sim["_id"]}))["reach"] == "answered"
 
-    real = await make_household(db, simulated=False)
+    real = await make_household(db, simulated=False, consent={"calls": True})  # consent: reaches Cartesia check
     res = await client.post("/calls/dial", json={"householdId": real["_id"]})
     assert res.status_code == 503 and "Cartesia" in res.json()["detail"]
     assert (await db.households.find_one({"_id": real["_id"]}))["reach"] == "not_called"

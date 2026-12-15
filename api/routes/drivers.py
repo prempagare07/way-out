@@ -46,31 +46,56 @@ async def _decide(db, app_id: str, to: str, by: str) -> dict:
     return app
 
 
+async def _claim_for_approval(db, app_id: str, by: str) -> tuple[dict, bool]:
+    """→ (application, resumed). pending → approved atomically; or an application already approved whose car
+    was never made (a failure after the flip) is resumed. Fully approved (has a car) → 409."""
+    try:
+        return await _decide(db, app_id, "approved", by), False
+    except HTTPException as e:
+        if e.status_code != 409:
+            raise
+        app = await db.driverApplications.find_one(
+            {"_id": app_id, "status": "approved", "vehicleId": {"$exists": False}}
+        )
+        if app is None:
+            raise
+        return app, True
+
+
+async def _ensure_driver_role(wos: WorkOS, uid: str) -> None:
+    m = await wos.find_membership(uid)
+    if m is None:
+        await wos.create_membership(uid, "driver")
+    elif role_of(m) not in KEEP_ROLE:
+        await wos.set_role(m["id"], "driver")
+
+
 @router.post("/applications/{app_id}/approve")
 async def approve(request: Request, app_id: str, wos: WorkOS = Depends(get_workos)) -> dict:
     """Approve: the WorkOS role becomes `driver` and they get their own real vehicle (`ownerUserId`).
-    The role shows in their token on their next session refresh. → {application, vehicleId}"""
+    The role shows in their token on their next session refresh. → {application, vehicleId}
+
+    Every step is idempotent, so approving again after a failure part-way finishes the job (409 only once
+    the application has its car)."""
     db = get_db()
     p = principal(request)
-    app = await _decide(db, app_id, "approved", p.user_id)
+    app, resumed = await _claim_for_approval(db, app_id, p.user_id)
     uid = app["userId"]
     try:
-        m = await wos.find_membership(uid)
-        if m is None:
-            await wos.create_membership(uid, "driver")
-        elif role_of(m) not in KEEP_ROLE:
-            await wos.set_role(m["id"], "driver")
+        await _ensure_driver_role(wos, uid)
     except WorkOSError:
-        # put it back so an operator can try again; no vehicle was made
+        # back to pending so it shows in the queue again; no vehicle was made
         await db.driverApplications.update_one(
-            {"_id": app_id, "status": "approved"},
+            {"_id": app_id, "status": "approved", "vehicleId": {"$exists": False}},
             {"$set": {"status": "pending"}, "$unset": {"decidedBy": "", "decidedAt": ""}},
         )
         raise
     vehicle = await db.vehicles.find_one_and_update(
-        {"ownerUserId": uid},  # one car per driver: approving again (after a reject + reapply) updates it
+        # one car per driver: a resumed approval finds the car an earlier attempt made and leaves it as it is
+        {"ownerUserId": uid},
         {
-            "$set": {
+            "$setOnInsert": {
+                "_id": new_id("vh"),
                 "kind": "neighbor",
                 "driverName": app["name"][:30],
                 "phone": app["phone"],
@@ -79,13 +104,14 @@ async def approve(request: Request, app_id: str, wos: WorkOS = Depends(get_worko
                 "lift": False,
                 "location": app["location"],
                 "homeAddress": app["address"],
+                "heading": 0,
+                "speedMps": 0,
                 "status": "idle",
                 "safety": {"state": "ok"},
                 "simulated": False,
                 "ownerUserId": uid,
                 "lastSeenAt": utcnow(),
             },
-            "$setOnInsert": {"_id": new_id("vh"), "heading": 0, "speedMps": 0},
         },
         upsert=True,
         return_document=ReturnDocument.AFTER,
@@ -94,7 +120,7 @@ async def approve(request: Request, app_id: str, wos: WorkOS = Depends(get_worko
     await audit.log(
         db,
         "driver_approved",
-        "a driver application was approved",
+        "a driver application was approved" + (" (resumed)" if resumed else ""),
         applicationId=app_id,
         vehicleId=vehicle["_id"],
         by=p.user_id,

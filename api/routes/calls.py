@@ -75,9 +75,14 @@ class DialBody(BaseModel):
 @router.post("/dial")
 async def dial(body: DialBody) -> dict:
     """→ {callId}. Real call via Cartesia for real phones, stand-in for simulated homes.
-    404 unknown household · 409 already ringing / in a call · 503 Cartesia not configured · 502 Cartesia refused."""
+    404 unknown household · 409 already ringing / in a call, or a real household without consent to automated
+    calls · 503 Cartesia not configured · 502 Cartesia refused."""
+    db = get_db()
+    hh = await db.households.find_one({"_id": body.householdId}, {"simulated": 1, "consent": 1})
+    if hh is not None and hh.get("simulated") is not True and (hh.get("consent") or {}).get("calls") is not True:
+        raise HTTPException(409, "no consent to automated calls")
     try:
-        call_id = await dialer.dial(get_db(), body.householdId)
+        call_id = await dialer.dial(db, body.householdId)
     except dialer.DialError as e:
         raise HTTPException(e.status, str(e)) from e
     return {"callId": call_id}

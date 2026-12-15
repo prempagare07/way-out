@@ -180,7 +180,7 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 |---|---|---|
 | POST | `/agent/start` | `{householdId, callType: outbound\|callback\|inbound, callId}` → `{say: [str], stage}` |
 | POST | `/agent/turn` | `{callId, householdId, text, language}` → `{say: [str], stage, done, record, requestStatus}` |
-| POST | `/calls/dial` | `{householdId}` → `{callId}` (real call via Cartesia, or stand-in) |
+| POST | `/calls/dial` | `{householdId}` → `{callId}` (real call via Cartesia, or stand-in). A real household without `consent.calls: true` → `409 "no consent to automated calls"` |
 | GET | `/calls?limit=` | → `[call summary + household]`, most recently active first |
 | GET | `/calls/{id}` | → call summary + `turns` + open `request` |
 | PATCH | `/households/{id}/record` | partial record → household |
@@ -220,11 +220,11 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | POST / GET | `/sim/control` | `{standIns?: {voice, drivers, approval, fireZones, realCalls}: bool, speedup?: 1–600}` (partial updates) → `{standIns, speedup}`. `drivers`: simulated vehicles accept after 6 s and drive their runs; `speedup`: they drive and board N× faster |
 | GET | `/me` | → `{userId, email, role, household: bool, driverApplication: pending\|approved\|rejected\|null}`. `role` is the token's (null before joining); `email` is null if WorkOS can't be reached |
 | POST | `/me/join` | → `{role, organizationId}`. Idempotent: makes the caller a member of the Way Out organization (`resident`), promotes a **verified** email in `ADMIN_EMAILS` (case-insensitive) to `admin`, never demotes. The new role is in the token after the next session refresh |
-| GET / PUT | `/me/household` | `{address, lon, lat, people: 1–30, mobility: [record.mobility values], phone: +1 and 10 digits, consent: {calls, texts}, language?: en\|es}` → the caller's household (GET: or `null`). The server stamps `consent.at`, `consent.textVersion`, `consent.source: self`, `simulated: false`, `ownerUserId` and `zoneId` (the zone outline holding the point, else null) |
+| GET / PUT | `/me/household` | `{address, lon, lat, people: 1–30, mobility: [record.mobility values], phone: +1 and 10 digits, consent: {calls, texts}, language?: en\|es}` → the caller's household (GET: or `null`). The server stamps `consent.at`, `consent.textVersion`, `consent.source: self`, `simulated: false`, `ownerUserId` and `zoneId` (the **non-simulated** zone outline holding the point, else null: a simulated fire never moves a real home's zone) |
 | POST | `/households` | **Ops.** Same body plus `name`; `consent.calls` must be true (verbal consent, `consent.source: operator`, `recordedBy`) → household |
 | POST / GET | `/me/driver-application` | `{name, phone, seats: 1–8, wheelchair: bool, address, lon, lat, consent: {calls, texts}}` → application (`pending`); `409` while one is pending or approved. GET → the latest, or `null` |
 | GET | `/drivers/applications` | `?status=pending\|approved\|rejected\|all` (default pending) → `[application]`, oldest first. Audited |
-| POST | `/drivers/applications/{id}/approve` | → `{application, vehicleId}`: WorkOS role `driver` (never demotes ops), their own real vehicle (`ownerUserId`). `409` if already decided |
+| POST | `/drivers/applications/{id}/approve` | → `{application, vehicleId}`: WorkOS role `driver` (never demotes ops), their own real vehicle (`ownerUserId`). Approving again after a failure part-way (approved, no `vehicleId`) finishes it; `409` once it has its car, or if it was rejected |
 | POST | `/drivers/applications/{id}/reject` | → application (`rejected`). Role unchanged; they may apply again |
 | POST | `/admin/invites` | `{email, role: operator\|admin}` → `{id, email, role, state, expiresAt}`. WorkOS emails the invitation |
 | GET | `/admin/members` | → `[{userId, email, firstName, lastName, role, status}]` |

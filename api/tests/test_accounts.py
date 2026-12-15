@@ -489,3 +489,86 @@ async def test_workos_error_is_a_502():
 async def test_accounts_need_workos_configured(anon_client):
     res = await anon_client.post("/me/join", headers=h(None, "user_a"))
     assert res.status_code == 503
+
+
+# ── fix round 1 ──────────────────────────────────────────────────────────────
+def _square(lon: float, lat: float, d: float = 0.05) -> dict:
+    ring = [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+async def test_real_household_is_never_placed_in_a_simulated_zone(anon_client, db):
+    """A simulated fire moves simulated zones to SET/GO; a real home inside one must not be dialed for it."""
+    await db.zones.insert_one({"_id": "zone_sim", "status": "go", "simulated": True, "polygon": _square(LON, LAT)})
+    res = await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))
+    assert res.status_code == 200 and res.json()["zoneId"] is None
+    # a real (non-simulated) zone around the same point is used
+    await db.zones.insert_one({"_id": "zone_real", "status": "ready", "polygon": _square(LON, LAT)})
+    res = await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))
+    assert res.json()["zoneId"] == "zone_real"
+
+
+async def test_manual_dial_refuses_real_household_without_call_consent(client, db, fast_dialer):
+    real = await make_household(db, simulated=False)
+    declined = await make_household(db, simulated=False, consent={"calls": False, "texts": True})
+    for hh in (real, declined):
+        res = await client.post("/calls/dial", json={"householdId": hh["_id"]})
+        assert res.status_code == 409 and res.json()["detail"] == "no consent to automated calls"
+        assert (await db.households.find_one({"_id": hh["_id"]}))["reach"] == "not_called"
+    sim = await make_household(db, personaId="p18")  # simulated homes need no consent
+    res = await client.post("/calls/dial", json={"householdId": sim["_id"]})
+    assert res.status_code == 200
+    await dialer.drain()
+
+
+async def test_approve_resumes_after_a_failure_past_the_status_flip(anon_client, client, fake, db, monkeypatch):
+    fake.add_user("user_d", "d@example.com")
+    await anon_client.post("/me/join", headers=h(None, "user_d"))
+    app = (
+        await anon_client.post("/me/driver-application", json=application_body(), headers=h("resident", "user_d"))
+    ).json()
+
+    from api.routes import drivers
+
+    real_get_db = drivers.get_db
+    failed = []
+
+    class Flaky:
+        """The database, except the first vehicle write fails (after WorkOS has already said yes)."""
+
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            coll = getattr(self._inner, name)
+            if name != "vehicles" or failed:
+                return coll
+
+            class Once:
+                def __getattr__(self, attr):
+                    if attr == "find_one_and_update":
+
+                        async def boom(*a, **kw):
+                            failed.append(1)
+                            raise RuntimeError("vehicle write failed")
+
+                        return boom
+                    return getattr(coll, attr)
+
+            return Once()
+
+    monkeypatch.setattr(drivers, "get_db", lambda: Flaky(real_get_db()))
+    res = await client.post(f"/drivers/applications/{app['id']}/approve")
+    assert res.status_code == 500 and failed
+    stored = await db.driverApplications.find_one({"_id": app["id"]})
+    assert stored["status"] == "approved" and "vehicleId" not in stored
+    assert fake.role_of("user_d") == "driver"
+
+    res = await client.post(f"/drivers/applications/{app['id']}/approve")  # resumes instead of 409
+    assert res.status_code == 200, res.text
+    vid = res.json()["vehicleId"]
+    assert await db.vehicles.count_documents({"ownerUserId": "user_d"}) == 1
+    assert (await db.driverApplications.find_one({"_id": app["id"]}))["vehicleId"] == vid
+    # fully approved now: a third call is a conflict, still one car
+    assert (await client.post(f"/drivers/applications/{app['id']}/approve")).status_code == 409
+    assert await db.vehicles.count_documents({"ownerUserId": "user_d"}) == 1
