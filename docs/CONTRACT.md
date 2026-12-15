@@ -246,6 +246,24 @@ The Cartesia Line SDK app from `voice/main.py`, mounted by `api/voice_mount.py`.
 
 Server pushes `{type, data, at}`. Source: MongoDB change streams. Documents are sent without `phone`, `standInPhone` and `phoneKey`.
 
+**Signing in** (browsers can't send headers on a WebSocket, so the token goes in a frame):
+- The client's first frame, within 5 s of connecting, is `{"type":"auth","token":"<WorkOS access token>"}`. The server replies `{"type":"ready","role":"admin|operator|driver|resident"}` and only then starts sending events.
+- Close **4401**: no auth frame in time, a first frame that isn't one, or a missing, invalid or expired token. The server also closes 4401 when the token expires mid-stream (at its `exp`).
+- Close **4403**: a valid token with no role.
+- **Refresh without reconnecting:** before `exp`, the client may send another `{"type":"auth","token":...}` frame. If the new token is valid and has the same user (`sub`), the session runs until the new `exp`, the role and owned set are reloaded, and the server replies `ready` again. A bad token closes 4401, a different user closes 4401, a token without a role closes 4403. Any other client frame (pings) is ignored.
+
+**Who sees which event** (anything not listed is ops-only, including new event types until this table says otherwise):
+
+| role | sees |
+|---|---|
+| `admin`, `operator` | everything |
+| everyone signed in with a role | `zone.updated`, `hazard.updated` |
+| `driver` | `vehicle.moved`, `vehicle.updated`, `vehicle.safety` for vehicles whose `ownerUserId` is theirs; `assignment.updated` for assignments on those vehicles; `request.updated` for requests with an `offered`, `accepted` or `completed` assignment on those vehicles (dropped again when it is `declined`, `expired`, `replaced` or `revoked`) |
+| `resident` | `household.updated` for households whose `ownerUserId` is theirs; `request.updated` whose `householdId` is one of them |
+| nobody but ops | `call.turn`, `plan.updated` |
+
+The owned set is loaded at sign-in and kept current from the stream: a `vehicle.updated`/`household.updated` naming the user as `ownerUserId` adds that ID (and one naming someone else removes it), and an `assignment.updated` on their vehicle adds or drops its `requestId`.
+
 | type | data |
 |---|---|
 | `household.updated` | household |

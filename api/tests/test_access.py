@@ -265,4 +265,5 @@ async def test_websocket_routes_are_not_blocked_by_header_auth(db):
 
     assert ACCESS[("WS", "/live")] == access.ANY
     with TestClient(create_app()).websocket_connect("/live") as ws:
-        ws.send_text("ping")
+        ws.send_json({"type": "auth", "token": token_for("operator")})
+        assert ws.receive_json() == {"type": "ready", "role": "operator"}
