@@ -54,6 +54,8 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         ("requests", [("status", ASCENDING), ("deadlineAt", ASCENDING)], {}),
         ("requests", [("householdId", ASCENDING)], {}),
         ("vehicles", [("location", GEOSPHERE)], {}),
+        # /live sign-in: a driver's own cars
+        ("vehicles", [("ownerUserId", ASCENDING)], {"partialFilterExpression": {"ownerUserId": {"$exists": True}}}),
         ("assignments", [("requestId", ASCENDING), ("status", ASCENDING)], {}),
         ("assignments", [("status", ASCENDING), ("expiresAt", ASCENDING)], {}),
         ("assignments", [("vehicleId", ASCENDING), ("status", ASCENDING)], {}),

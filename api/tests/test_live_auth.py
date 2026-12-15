@@ -4,6 +4,7 @@ WebSocket tests use Starlette's TestClient, which runs the app on its own event 
 operators so the handler never touches the test database from that loop. Owned sets are tested directly.
 """
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -14,7 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from api import live
 from api.core.identity import Principal
-from api.live import LiveHub, load_owned, visible
+from api.live import LiveClient, LiveHub, load_owned, visible
 from api.tests.factories import make_assignment, make_household, make_request, make_vehicle, token_for
 
 
@@ -258,3 +259,112 @@ async def test_broadcast_still_drops_dead_sockets():
     await hub.broadcast("zone.updated", {"id": "zone_1"})
     assert ok.types() == [("zone.updated", "zone_1")]
     assert dead not in hub.clients and ok in hub.clients
+
+
+# ── fix round 1 ───────────────────────────────────────────────────────────────
+def _suspended_load(monkeypatch, snapshot: tuple[set[str], dict[str, str]]):
+    """Replace the DB read with one that waits until the test releases it, then returns `snapshot`."""
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def fake_load(db, p):
+        entered.set()
+        await release.wait()
+        return set(snapshot[0]), dict(snapshot[1])
+
+    monkeypatch.setattr(live, "_load", fake_load)
+    return entered, release
+
+
+OFFER = {"id": "as_9", "vehicleId": "vh_1", "requestId": "rq_9", "status": "offered"}
+
+
+async def test_offer_during_sign_in_load_is_not_missed(monkeypatch):
+    entered, release = _suspended_load(monkeypatch, ({"vh_1"}, {}))  # the snapshot predates the offer
+    hub, ws = LiveHub(), FakeWS()
+    p = _p("driver", "user_drv")
+    client = hub.add(ws, p, set(), ready=False)
+    task = asyncio.create_task(client.reload(None, p))
+    await entered.wait()
+    await hub.broadcast("zone.updated", {"id": "zone_1"})
+    await hub.broadcast("assignment.updated", OFFER)
+    release.set()
+    await task
+    assert ws.sent == []  # nothing before `ready`
+    client.ready = True
+    await hub.broadcast("request.updated", {"id": "rq_9", "householdId": "hh_9"})
+    assert ws.types() == [("request.updated", "rq_9")]
+    assert client.rides == {"rq_9": "vh_1"}
+
+
+async def test_offer_during_refresh_load_is_not_missed(monkeypatch):
+    hub, ws = LiveHub(), FakeWS()
+    old = _p("driver", "user_drv")
+    client = hub.add(ws, old, {"vh_1"})
+    entered, release = _suspended_load(monkeypatch, ({"vh_1"}, {}))
+    fresh = _p("driver", "user_drv")
+    task = asyncio.create_task(client.reload(None, fresh))
+    await entered.wait()
+    await hub.broadcast("assignment.updated", OFFER)  # still delivered on the old session meanwhile
+    release.set()
+    await task
+    assert client.principal is fresh
+    await hub.broadcast("request.updated", {"id": "rq_9", "householdId": "hh_9"})
+    assert ws.types() == [("assignment.updated", "as_9"), ("request.updated", "rq_9")]
+
+
+async def test_reload_failure_clears_the_log(monkeypatch):
+    async def broken(db, p):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(live, "_load", broken)
+    client = LiveClient(_p("driver"), {"vh_1"})
+    with pytest.raises(RuntimeError):
+        await client.reload(None, _p("driver"))
+    client.follow("zone.updated", {"id": "zone_1"})
+    assert client._since_load is None
+
+
+async def test_handed_over_vehicle_takes_its_rides_with_it(db):
+    vh = await make_vehicle(db, ownerUserId="user_drv", simulated=False)
+    rq = await make_request(db)
+    await make_assignment(db, rq["_id"], vh["_id"], status="accepted")
+    p = _p("driver", "user_drv")
+    hub, ws = LiveHub(), FakeWS()
+    client = hub.add(ws, p, set(), ready=False)
+    await client.reload(db, p)
+    client.ready = True
+    assert client.owned == {vh["_id"], rq["_id"]}
+
+    await hub.broadcast("vehicle.updated", {"id": vh["_id"], "ownerUserId": "user_new"})
+    await hub.broadcast("request.updated", {"id": rq["_id"], "householdId": rq["householdId"]})
+    await hub.broadcast("assignment.updated", {"id": "as_x", "vehicleId": vh["_id"], "requestId": rq["_id"]})
+    assert ws.types() == []
+    assert client.owned == set() and client.rides == {}
+
+
+async def test_decline_on_another_vehicle_keeps_the_ride():
+    hub, ws = LiveHub(), FakeWS()
+    hub.add(ws, _p("driver", "user_drv"), {"vh_1", "vh_2", "rq_1"}, rides={"rq_1": "vh_1"})
+    await hub.broadcast(
+        "assignment.updated", {"id": "as_2", "vehicleId": "vh_2", "requestId": "rq_1", "status": "declined"}
+    )
+    await hub.broadcast("request.updated", {"id": "rq_1", "householdId": "hh_1"})
+    assert ws.types()[-1] == ("request.updated", "rq_1")
+
+
+async def test_one_failing_filter_does_not_stop_the_others():
+    class Broken(LiveClient):
+        def follow(self, type_: str, data: dict) -> None:
+            raise RuntimeError("bug")
+
+    hub, ok, bad = LiveHub(), FakeWS(), FakeWS()
+    hub.clients[bad] = Broken(_p("operator"))
+    hub.add(ok, _p("operator"), set())
+    await hub.broadcast("zone.updated", {"id": "zone_1"})
+    assert ok.types() == [("zone.updated", "zone_1")]
+    assert bad.sent == []  # denied on error
+
+
+async def test_vehicles_have_an_owner_index(db):
+    keys = [[k for k, _ in ix["key"]] for ix in (await db.vehicles.index_information()).values()]
+    assert ["ownerUserId"] in keys
