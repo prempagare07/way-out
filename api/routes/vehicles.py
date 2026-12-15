@@ -1,25 +1,24 @@
-"""Vehicles: list, a driver's run, phone presence, position, safety, Try-it volunteers.
+"""Vehicles: list, a driver's run, phone presence, position, safety.
 
 A phone that has the driver app open (presence or position in the last PHONE_FRESH_S) owns its vehicle:
 stand-in drivers (api/sim/drivers.py) leave it alone.
 """
 
-import hashlib
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from api import audit
+from api.core.access import owns_vehicle, principal
 from api.core.db import get_db
-from api.core.util import new_id, utcnow
-from api.routes._util import out, place_visitor
+from api.core.util import utcnow
+from api.routes._util import out
 from api.sim import world
 
 router = APIRouter(prefix="/vehicles", tags=["vehicles"])
 
 PHONE_FRESH_S = 120
-MAX_VOLUNTEERS = 25  # Try-it volunteer cars at once (a reseed clears them)
 MAX_GPS_OFF_ROAD_M = 25_000  # farther than this from the scenario's roads = not in it (demo phone elsewhere)
 
 
@@ -51,12 +50,10 @@ async def _with_home(db, a: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/{vehicle_id}/run")
-async def run(vehicle_id: str) -> dict:
+async def run(request: Request, vehicle_id: str) -> dict:
     """What the driver app shows: live offers (with countdown) and the accepted run, in stop order."""
     db = get_db()
-    v = await db.vehicles.find_one({"_id": vehicle_id})
-    if v is None:
-        raise HTTPException(404, "vehicle not found")
+    v = await owns_vehicle(db, principal(request), vehicle_id)
     offers = [
         await _with_home(db, a)
         async for a in db.assignments.find({"vehicleId": vehicle_id, "status": "offered"}).sort("expiresAt", 1)
@@ -123,8 +120,9 @@ def seats_summary(v: dict, run: list[dict], offers: list[dict]) -> dict:
 
 
 @router.post("/{vehicle_id}/presence")
-async def presence(vehicle_id: str) -> dict:
+async def presence(request: Request, vehicle_id: str) -> dict:
     """The driver app is open on a phone (sent every ~20 s). Stand-in drivers skip this vehicle."""
+    await owns_vehicle(get_db(), principal(request), vehicle_id, drive=True)
     res = await get_db().vehicles.update_one({"_id": vehicle_id}, {"$set": {"phoneSeenAt": utcnow()}})
     if not res.matched_count:
         raise HTTPException(404, "vehicle not found")
@@ -139,10 +137,11 @@ class PositionBody(BaseModel):
 
 
 @router.post("/{vehicle_id}/position")
-async def position(vehicle_id: str, body: PositionBody) -> dict:
+async def position(request: Request, vehicle_id: str, body: PositionBody) -> dict:
     """A phone's GPS fix. Fixes far from the scenario's road (a demo phone in Tempe driving "Luis" in Oak
     Creek Canyon) are not applied: they would drag the van 150 km away and the planner would give its
     pickups to someone else. The phone still owns the vehicle (phoneSeenAt)."""
+    await owns_vehicle(get_db(), principal(request), vehicle_id, drive=True)
     if world.network().off_area_m((body.lon, body.lat)) > MAX_GPS_OFF_ROAD_M:
         res = await get_db().vehicles.update_one({"_id": vehicle_id}, {"$set": {"phoneSeenAt": utcnow()}})
         if not res.matched_count:
@@ -172,8 +171,9 @@ class SafetyBody(BaseModel):
 
 
 @router.post("/{vehicle_id}/safety")
-async def safety(vehicle_id: str, body: SafetyBody) -> dict:
+async def safety(request: Request, vehicle_id: str, body: SafetyBody) -> dict:
     db = get_db()
+    await owns_vehicle(db, principal(request), vehicle_id, drive=True)
     doc: dict[str, Any] = {"state": body.state, "at": utcnow()}
     if body.lon is not None and body.lat is not None:
         doc["location"] = {"type": "Point", "coordinates": [body.lon, body.lat]}
@@ -183,61 +183,3 @@ async def safety(vehicle_id: str, body: SafetyBody) -> dict:
     if body.state in ("man_down", "sos"):
         await audit.log(db, "driver_safety", body.state, vehicleId=vehicle_id)
     return {"ok": True}
-
-
-class VolunteerBody(BaseModel):
-    householdId: str
-    phone: str  # E.164, +1XXXXXXXXXX
-    name: str | None = None
-    address: str | None = Field(default=None, max_length=160)  # the visitor's real address (optional)
-    lon: float | None = None
-    lat: float | None = None
-
-
-@router.post("/volunteer")
-async def volunteer(body: VolunteerBody) -> dict:
-    """ "I can drive": a neighbor car parked at the chosen house, driven from the driver app.
-
-    One car per phone number (asking again moves it to the new house). Real, not simulated: stand-in
-    drivers leave it alone, so offers wait for this person (and expire to the next driver if ignored)."""
-    db = get_db()
-    if not body.phone.startswith("+1") or len(body.phone) != 12 or not body.phone[1:].isdigit():
-        raise HTTPException(422, "phone must be a US number (+1 and 10 digits)")
-    hh = await db.households.find_one({"_id": body.householdId})
-    if hh is None or not (hh.get("location") or {}).get("coordinates"):
-        raise HTTPException(404, "household not found")
-    typed = bool(body.address)
-    hh = await place_visitor(db, hh, body.address, body.lon, body.lat)
-    phone_key = hashlib.sha256(body.phone.encode()).hexdigest()[:12]
-    now = utcnow()
-    name = (body.name or "").strip()[:30] or f"You (…{body.phone[-4:]})"
-    mine = await db.vehicles.find_one({"kind": "volunteer", "phoneKey": phone_key})
-    if mine is None and await db.vehicles.count_documents({"kind": "volunteer"}) >= MAX_VOLUNTEERS:
-        raise HTTPException(429, "enough volunteer drivers for now; try again after the next reseed")
-    vid = mine["_id"] if mine else new_id("vh_vol")
-    await db.vehicles.update_one(
-        {"_id": vid},
-        {
-            "$set": {
-                "kind": "volunteer",
-                "driverName": name,
-                "phone": body.phone,
-                "phoneKey": phone_key,
-                "capacity": {"seats": 3, "wheelchair": 0, "stretcher": 0},
-                "crew": 1,
-                "lift": False,
-                "location": hh["location"],
-                "homeId": hh["_id"],
-                "heading": 0,
-                "speedMps": 0,
-                "status": "idle",
-                "safety": {"state": "ok"},
-                "simulated": False,
-                "lastSeenAt": now,
-            }
-        },
-        upsert=True,
-    )
-    where = "their own address" if typed else hh.get("address", hh["_id"])
-    await audit.log(db, "volunteer_driver", f"{name} can drive from {where}", vehicleId=vid)
-    return {"vehicleId": vid, "driverName": name, "address": hh.get("address"), "driverUrl": f"/driver?v={vid}"}

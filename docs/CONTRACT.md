@@ -77,7 +77,8 @@ received ──approve──► approved ──driver accepts──► driver_ac
   "status": "idle|offered|on_run|offline",
   "safety": { "state": "ok|check|man_down|sos", "at": "ISO", "location": {...} },
   "simulated": true, "lastSeenAt": "ISO",
-  "phoneSeenAt": "ISO"            // driver app open on a phone; stand-in drivers skip it
+  "phoneSeenAt": "ISO",           // driver app open on a phone; stand-in drivers skip it
+  "ownerUserId": "user_..."       // optional: the WorkOS user who drives it (the driver owner check, §2 Access)
 }
 ```
 
@@ -112,13 +113,32 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 `{ _id, name, county, status: ready|set|go|clear, polygon, source: webhook|manual|fire, sourceUrl, updatedAt }`. `source: fire`: the simulated fire moved it (api/hazard/zones.py: zones start READY; SET when the fire first touches the zone's outline, GO when it reaches the zone's first home; forward only, never touches CLEAR; simulated zones only). `source: webhook`: set by `POST /zones/{id}/status`. *Changed:* was `tinyfish`, which older docs may still carry; the drill and TinyFish watcher fields and `tinyfishUsage` are gone.
 
 ### Also
-`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
+`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `audit` (who saw or was refused what: userId, role, kind, ids, at; see §2 Access), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
 
 ---
 
 ## 2. HTTP API (FastAPI, prefix none, JSON)
 
-Auth: dashboard and driver endpoints are open (no sign-in yet). `/agent/*` and webhooks require `Authorization: Bearer $INTERNAL_TOKEN`.
+Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`, copied below). Signed-in calls send `Authorization: Bearer <WorkOS access token>`; the role comes from the token (`admin`, `operator`, `driver`, `resident`). `/agent/*`, `/persona/*` and webhooks use `Authorization: Bearer $INTERNAL_TOKEN` instead. A missing, malformed or invalid token is `401` (`WWW-Authenticate: Bearer`); a valid token whose role the route doesn't allow is `403`. A route with no row is refused.
+
+### Access
+
+| Rule | Routes |
+|---|---|
+| public | `GET /health` |
+| ANY (any of the four roles) | `GET /hazards`, `GET /hazards/fire`, `GET /zones`, `WS /live` (the WebSocket authenticates in its handler, not by header) |
+| OPS (`operator`, `admin`) | `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, `POST /assignments/{assignment_id}/cancel`, every `/sim/*` (not in prod) |
+| `{driver}` + OPS (owner check) | `GET /vehicles/{vehicle_id}/run`, `POST /assignments/{assignment_id}/accept`, `POST /assignments/{assignment_id}/decline`, `POST /assignments/{assignment_id}/progress` |
+| `{driver}` (owner check; ops only on simulated vehicles, not in prod) | `POST /vehicles/{vehicle_id}/presence`, `POST /vehicles/{vehicle_id}/position`, `POST /vehicles/{vehicle_id}/safety` |
+| `{driver}` + OPS | `POST /hazards/photo` |
+| internal | `/agent/*`, `/persona/*`, `PATCH /households/{household_id}/record` |
+| internal_or_ops | `POST /zones/{zone_id}/status` |
+
+- **Owner check:** a driver may act only on the vehicle whose `ownerUserId` is their user ID (an offer counts as its vehicle's). Anything else is `403`, written to `audit` as `kind: "denied"`.
+- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}` and `GET /requests/open` write one `audit` doc per call, `{userId, role, kind, ids, at}`, with the household IDs shown (never the data).
+- Rule `signed_in` (a valid token, even without a role yet) exists for the account routes that come next.
+
+### Endpoints
 
 The simulator (`/sim/*`) is served only when `ENV` is not `prod`; in prod every `/sim` path is a 404. The web app reads `env` from `/health` and hides the sim controls in prod. In prod the API also ignores stored `standIns.voice`, `drivers` and `approval`. Stored `realCalls` and `fireZones` still apply (default on), and prod has no route to change them.
 
@@ -141,20 +161,19 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | POST | `/assignments/{id}/approve` | → assignment |
 | POST | `/assignments/{id}/accept` | → `{result: accepted\|changed}` |
 | POST | `/assignments/{id}/decline` | → assignment |
-| POST | `/assignments/{id}/cancel` | driver can't make it → revoke |
+| POST | `/assignments/{id}/cancel` | ops withdraw a driver's pickup (they can't make it) → revoke |
 | POST | `/assignments/{id}/progress` | `{status: en_route\|arrived\|completed, etaMinutes?}` → assignment. Driver app + stand-in drivers |
 | POST | `/vehicles/{id}/position` | `{lon, lat, heading, speedMps}` |
 | POST | `/vehicles/{id}/safety` | `{state, lon, lat}` |
 | GET | `/vehicles` | → `[vehicle]` |
 | GET | `/vehicles/{id}/run` | → `{vehicle, offers[], run[], shelters[], seats, now}`; `seats` = `{capacity, wheelchair, used, usedWheelchair, offered, offeredWheelchair, left, leftWheelchair, leftIfAllAccepted, onBoard, laterTrips}` for **this trip** (on board + pickups before the next shelter drop-off; `laterTrips` = accepted riders after it); each offer/stop = assignment + `request {id,status,need,deadlineAt,escalation}` + `household {id,address,location,language}` |
-| POST | `/vehicles/volunteer` | `{householdId, phone, name?, address?, lon?, lat?}` (*added:* a typed, geocoded address moves the house there; 422 if more than 2.5 km away) → `{vehicleId, driverName, address, driverUrl}`. "I can drive": a real (not simulated) 3-seat neighbor car at that house; one per phone |
 | POST | `/vehicles/{id}/presence` | driver app open (every ~20 s) → `{ok}`; stand-in drivers leave the vehicle alone for 2 min |
 | POST | `/roads/closures` | `{geometry, source}` → triggers re-plan |
 | GET | `/hazards` | → `{hazards, closures, shelters, zones}`: fire front, detections, road closures, shelters, zone outlines (what the console map draws) |
 | GET | `/hazards/fire` | `?at=ISO` (default now) → `{fire: {runId, label, simulated, source: model, ignition, ignitedAt, endsAt, at, elapsedMin, windFromDeg, burned: ring, acres, active: [{lon, lat, frp, ageMin}], hotspots, activity: [{at, hotspots, frp}], homesReached, homesTotal, zones: [{zoneId, level, touchAt, goAt, setInMin, goInMin}]}}` (`zones` = what the fire alone says each zone should be at `at`; read-only), or `{fire: null, reason}` before any seed. Scenario input, not a forecast. *Added with the fire map.* |
 | POST | `/hazards/photo` | multipart image + lon/lat → hazard (not built: 501) |
 | GET | `/zones` | → `[zone]` |
-| POST | `/zones/{id}/status` | **Internal token.** `{status, sourceUrl}` → the zone (`source: webhook`); `set`/`go` starts dialing. The hook for a county alert feed |
+| POST | `/zones/{id}/status` | **Internal token or an operator.** `{status, sourceUrl}` → the zone (`source: webhook`); `set`/`go` starts dialing. The hook for a county alert feed |
 | POST | `/sim/seed` | `?scenario=pocket-fire\|scottsdale-fire&homes=&seed=42&census=none\|instant&firstArrivalMin=90` → replaces the simulated world. `pocket-fire` (Oak Creek Canyon, default): 200 homes, 8 vehicles, 2 shelters, 2 zones. `scottsdale-fire` (North Scottsdale): ~6,000 homes, 132 vehicles (20 ambulances, 90 neighbors), 5 shelters, 9 zones. Real households stay |
 | POST | `/sim/drive-test` | `?speedup=10&homes=200` → fresh world (instant census), auto-approve + stand-in drivers on, one solve. Vans then move once a second along the scenario's roads (SR 89A or the Phoenix grid) at 35 km/h × speedup. → `{world, plan, speedup, kmhOnScreen, metersPerSecond}` |
 | POST | `/sim/drive-test/stop` | → stand-in drivers + auto-approve off, speed 1×, `realCalls` stays off, queued callbacks to real phones dropped. → control view + `callbacksDropped` |

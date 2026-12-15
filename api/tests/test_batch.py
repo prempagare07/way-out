@@ -150,23 +150,15 @@ async def test_solve_loop_gives_no_new_pickups_to_a_van_inside_the_fire(db):
     assert plan["solver"] == "batched" and "vh_luis" in plan["unsafeVehicles"]
 
 
-async def test_try_it_volunteer_gets_a_car_at_their_house_and_one_per_phone(client, db):
-    from api.sim import seed
+async def test_an_empty_three_seat_car_shows_three_seats_left(client, db):
+    # Was the Try-it volunteer test; POST /vehicles/volunteer is gone (Phase 2), so the 3-seat car is made here.
+    from api.tests.factories import make_vehicle
 
-    await seed.seed(db, homes=20)
-    h1, h2 = [h async for h in db.households.find({}).limit(2)]
-    r = await client.post("/vehicles/volunteer", json={"householdId": h1["_id"], "phone": "+14805551234"})
-    assert r.status_code == 200
-    vid = r.json()["vehicleId"]
-    v = await db.vehicles.find_one({"_id": vid})
-    assert v["kind"] == "volunteer" and v["simulated"] is False and v["capacity"]["seats"] == 3
-    assert v["location"] == h1["location"] and r.json()["driverUrl"] == f"/driver?v={vid}"
-    again = await client.post("/vehicles/volunteer", json={"householdId": h2["_id"], "phone": "+14805551234"})
-    assert again.json()["vehicleId"] == vid
-    assert (await db.vehicles.find_one({"_id": vid}))["location"] == h2["location"]
-    assert await db.vehicles.count_documents({"kind": "volunteer"}) == 1
-    bad = await client.post("/vehicles/volunteer", json={"householdId": h1["_id"], "phone": "555"})
-    assert bad.status_code == 422
+    vid = (
+        await make_vehicle(
+            db, kind="volunteer", capacity={"seats": 3, "wheelchair": 0, "stretcher": 0}, crew=1, lift=False
+        )
+    )["_id"]
     run = (await client.get(f"/vehicles/{vid}/run")).json()
     assert run["seats"] == {
         "capacity": 3,

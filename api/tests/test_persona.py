@@ -8,7 +8,7 @@ from api.agent import callbacks, dialer
 from api.core.util import utcnow
 from api.requests import upsert_for_household
 from api.sim import seed
-from api.tests.factories import AUTH, make_household
+from api.tests.factories import AUTH, make_household, make_vehicle
 
 PHONE = "+14805551234"
 
@@ -117,9 +117,12 @@ async def test_persona_remove_takes_the_person_off_and_stops_calls(client, db):
 async def test_persona_lists_and_removes_volunteer_drivers(client, db):
     await seed.seed(db, homes=10)
     hh = await db.households.find_one({})
-    vid = (await client.post("/vehicles/volunteer", json={"householdId": hh["_id"], "phone": PHONE})).json()[
-        "vehicleId"
-    ]
+    # POST /vehicles/volunteer is gone (Phase 2: drivers apply and are approved); a volunteer car as it made them
+    vid = (
+        await make_vehicle(
+            db, kind="volunteer", phone=PHONE, simulated=False, homeId=hh["_id"], location=hh["location"]
+        )
+    )["_id"]
     vols = (await client.get("/persona", params={"phone": PHONE}, headers=AUTH)).json()["volunteers"]
     assert [v["vehicleId"] for v in vols] == [vid] and vols[0]["phone"] == PHONE
     r = (await client.delete(f"/persona/volunteers/{vid}", headers=AUTH)).json()

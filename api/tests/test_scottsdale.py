@@ -125,7 +125,12 @@ async def test_homes_form_one_area_west_of_the_mountains(db):
     assert min(per_zone.values()) > 50
 
 
-async def test_try_it_with_a_typed_address_moves_the_house_there(client, db):
+async def test_a_typed_address_moves_the_house_there(db):
+    # Was driven through POST /vehicles/volunteer (gone in Phase 2); place_visitor is what moved the house.
+    from fastapi import HTTPException
+
+    from api.routes._util import place_visitor
+
     await seed.seed(db, scenario="scottsdale-fire", homes=300, rng_seed=4)
     hh = await db.households.find_one({})
     lon, lat = hh["location"]["coordinates"]
@@ -134,15 +139,14 @@ async def test_try_it_with_a_typed_address_moves_the_house_there(client, db):
         "lon": round(lon + 0.004, 6),
         "lat": round(lat + 0.003, 6),
     }
-    r = await client.post("/vehicles/volunteer", json={"householdId": hh["_id"], "phone": "+14805550199", **near})
-    assert r.status_code == 200
+    placed = await place_visitor(db, hh, near["address"], near["lon"], near["lat"])
     moved = await db.households.find_one({"_id": hh["_id"]})
     assert moved["address"] == near["address"] and moved["location"]["coordinates"] == [near["lon"], near["lat"]]
-    v = await db.vehicles.find_one({"_id": r.json()["vehicleId"]})
-    assert v["location"]["coordinates"] == [near["lon"], near["lat"]]
+    assert placed["location"]["coordinates"] == [near["lon"], near["lat"]]
     far = {**near, "lon": lon + 0.2}  # ~18 km away: outside the warning zone
-    r = await client.post("/vehicles/volunteer", json={"householdId": hh["_id"], "phone": "+14805550199", **far})
-    assert r.status_code == 422
+    with pytest.raises(HTTPException) as e:
+        await place_visitor(db, hh, far["address"], far["lon"], far["lat"])
+    assert e.value.status_code == 422
 
 
 def test_addresses_follow_the_county_grid():

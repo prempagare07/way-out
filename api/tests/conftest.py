@@ -70,6 +70,18 @@ async def db():
 
 @pytest.fixture
 async def client(db):
+    """Signed in as an operator (user_test). A request's own Authorization header overrides this one."""
+    from api.main import create_app
+    from api.tests.factories import token_for
+
+    headers = {"Authorization": f"Bearer {token_for('operator')}"}
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test", headers=headers) as c:
+        yield c
+
+
+@pytest.fixture
+async def anon_client(db):
+    """No Authorization header."""
     from api.main import create_app
 
     async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:

@@ -2,8 +2,10 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from api.core.access import principal
+from api.core.audit import audit_view
 from api.core.auth import require_internal_token
 from api.core.db import get_db
 from api.core.util import utcnow
@@ -14,9 +16,12 @@ router = APIRouter(tags=["households"])
 
 
 @router.get("/households")
-async def list_households(zoneId: str | None = Query(default=None)) -> list[dict]:
+async def list_households(request: Request, zoneId: str | None = Query(default=None)) -> list[dict]:
+    db = get_db()
     q = {"zoneId": zoneId} if zoneId else {}
-    return [out(d) async for d in get_db().households.find(q)]
+    homes = [d async for d in db.households.find(q)]
+    await audit_view(db, principal(request), "households", [h["_id"] for h in homes])
+    return [out(d) for d in homes]
 
 
 @router.patch("/households/{household_id}/record", dependencies=[Depends(require_internal_token)])

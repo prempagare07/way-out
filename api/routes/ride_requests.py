@@ -3,12 +3,14 @@
 Status itself only changes in api/requests.py (close goes through api.assignments.close_request).
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from api import assignments as asg
 from api import audit
 from api import requests as rq
+from api.core.access import principal
+from api.core.audit import audit_view
 from api.core.db import get_db
 from api.core.util import utcnow
 from api.routes._util import out
@@ -17,12 +19,13 @@ router = APIRouter(tags=["requests"])
 
 
 @router.get("/requests/open")
-async def open_requests() -> list[dict]:
+async def open_requests(request: Request) -> list[dict]:
     """Open requests + household. Riders being reassigned first, then earliest deadline."""
     db = get_db()
     reqs = [d async for d in db.requests.find({"status": {"$in": list(rq.OPEN_STATUSES)}, "dupOf": None})]
     hh_ids = list({r["householdId"] for r in reqs})
     households = {h["_id"]: out(h) async for h in db.households.find({"_id": {"$in": hh_ids}})}
+    await audit_view(db, principal(request), "requests", list(households))
 
     def sort_key(r: dict) -> tuple:
         d = r.get("deadlineAt")
