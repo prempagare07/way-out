@@ -191,10 +191,28 @@ async def test_me_reports_role_household_and_application(anon_client, fake):
         "role": None,
         "household": False,
         "driverApplication": None,
+        "vehicleIds": [],
     }
     assert (await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_a"))).is_success
     me = (await anon_client.get("/me", headers=h("resident", "user_a"))).json()
     assert me["role"] == "resident" and me["household"] is True
+
+
+async def test_me_lists_a_drivers_own_real_vehicles_only(anon_client, fake, db):
+    fake.add_user("user_v", "val@example.com")
+    await db.vehicles.insert_many(
+        [
+            {"_id": "veh_b", "ownerUserId": "user_v", "simulated": False, "driverName": "Val"},
+            {"_id": "veh_a", "ownerUserId": "user_v", "simulated": False, "driverName": "Val"},
+            {"_id": "veh_sim", "ownerUserId": "user_v", "simulated": True, "driverName": "Val"},
+            {"_id": "veh_other", "ownerUserId": "user_w", "simulated": False, "driverName": "Wes"},
+        ]
+    )
+    me = (await anon_client.get("/me", headers=h("driver", "user_v"))).json()
+    assert me["vehicleIds"] == ["veh_a", "veh_b"]
+    # Only drivers drive: the same user with another role (before the token refreshes) gets none
+    assert (await anon_client.get("/me", headers=h("resident", "user_v"))).json()["vehicleIds"] == []
+    assert (await anon_client.get("/me", headers=h("operator", "user_v"))).json()["vehicleIds"] == []
 
 
 # ── households ───────────────────────────────────────────────────────────────

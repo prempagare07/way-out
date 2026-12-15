@@ -126,7 +126,18 @@ export type FireView = {
   }[];
 };
 
+/** GET /me: the signed-in person. `vehicleIds`: a driver's own real vehicles ([] for other roles). */
+export type Me = {
+  userId: string;
+  email: string | null;
+  role: string | null;
+  household: boolean;
+  driverApplication: "pending" | "approved" | "rejected" | null;
+  vehicleIds: string[];
+};
+
 export const api = {
+  me: () => call<Me>("GET", "/me"),
   health: () => call<{ ok: boolean; env: string; version: string; gitSha: string }>("GET", "/health"),
   households: (zoneId?: string) =>
     call<Doc[]>("GET", `/households${zoneId ? `?zoneId=${encodeURIComponent(zoneId)}` : ""}`),

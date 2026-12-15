@@ -12,6 +12,7 @@ const missing = e2eMissing();
 
 for (const { role, emailVar } of E2E_USERS) {
   setup(`sign in as ${role}`, async ({ page, request }) => {
+    setup.skip(process.env.E2E_ROLES !== "1", "signed-in checks run with `pnpm test:e2e:roles`");
     setup.skip(missing.length > 0, `missing ${missing.join(", ")} in web/.env.local`);
     const health = await request.get(`${API}/health`).catch(() => null);
     expect(health?.ok(), `start the API on ${API} first (CLAUDE.md "Commands")`).toBeTruthy();

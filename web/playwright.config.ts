@@ -13,11 +13,13 @@ try {
 // Browser checks for the web app.
 //  - chromium: the API is mocked per test (page.route), so no API, database or WorkOS is needed. Port 3100.
 //  - setup + roles: real sign-in through WorkOS staging (hosted AuthKit) and the local API on :8000. Port 3000,
-//    the only redirect URI registered in staging. They run only when every E2E_* variable is set.
+//    the only redirect URI registered in staging. Only through `pnpm test:e2e:roles` (E2E_ROLES=1), and they
+//    skip when an E2E_* variable is missing. `pnpm test:e2e` never needs staging or an API.
 const PORT = 3100;
 const AUTH_PORT = 3000;
+const roles = process.env.E2E_ROLES === "1";
 const missing = e2eMissing();
-if (missing.length) {
+if (roles && missing.length) {
   console.log(`[e2e] setup and roles projects skip: missing ${missing.join(", ")} (see web/.env.local; vars: ${E2E_VARS.join(", ")})`);
 }
 
@@ -51,5 +53,5 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${AUTH_PORT}` },
     },
   ],
-  webServer: [server(PORT, ".next-e2e"), ...(missing.length ? [] : [server(AUTH_PORT, ".next")])],
+  webServer: roles ? (missing.length ? [] : [server(AUTH_PORT, ".next")]) : [server(PORT, ".next-e2e")],
 });

@@ -14,7 +14,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --project chromium",
+    "test:e2e:roles": "E2E_ROLES=1 playwright test --project setup --project roles"
   },
   "dependencies": {
     "@deck.gl/core": "^9.4.1",

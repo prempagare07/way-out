@@ -30,8 +30,9 @@ async def _latest_application(db, user_id: str) -> dict | None:
 
 @router.get("")
 async def me(request: Request) -> dict:
-    """→ {userId, email, role, household, driverApplication}. `role` is the token's (null before joining or
-    until the session refreshes after a change). `email` is null when WorkOS can't be reached."""
+    """→ {userId, email, role, household, driverApplication, vehicleIds}. `role` is the token's (null before
+    joining or until the session refreshes after a change). `email` is null when WorkOS can't be reached.
+    `vehicleIds`: a driver's own real vehicles (sorted); [] for every other role."""
     p = principal(request)
     db = get_db()
     email = None
@@ -46,7 +47,13 @@ async def me(request: Request) -> dict:
         "role": p.role,
         "household": await db.households.count_documents({"ownerUserId": p.user_id}, limit=1) > 0,
         "driverApplication": app["status"] if app else None,
+        "vehicleIds": await _own_vehicle_ids(db, p.user_id) if p.role == "driver" else [],
     }
+
+
+async def _own_vehicle_ids(db, user_id: str) -> list[str]:
+    rows = await db.vehicles.find({"ownerUserId": user_id, "simulated": {"$ne": True}}, {"_id": 1}).to_list(50)
+    return sorted(r["_id"] for r in rows)
 
 
 @router.post("/join")
