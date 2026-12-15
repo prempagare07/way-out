@@ -22,8 +22,8 @@ jobs:
     env:
       MONGODB_TEST_URI: mongodb://localhost:27017
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: api/uv.lock
@@ -39,11 +39,11 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -68,26 +68,29 @@ jobs:
       mongo:
         image: mongo:7
         ports: ["27017:27017"]
+    # No secrets here: each is passed only to the step that needs it, never to a setup action.
     env:
       ENV: dev
       MONGODB_URI: mongodb://localhost:27017/?directConnection=true
-      WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING }}
-      WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING }}
-      WORKOS_ORGANIZATION_ID: ${{ secrets.WORKOS_ORGANIZATION_ID_STAGING }}
       NEXT_PUBLIC_WORKOS_REDIRECT_URI: http://localhost:3000/callback
       NEXT_PUBLIC_API_URL: http://localhost:8000
-      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
-      E2E_OPERATOR_EMAIL: ${{ secrets.E2E_OPERATOR_EMAIL }}
-      E2E_DRIVER_EMAIL: ${{ secrets.E2E_DRIVER_EMAIL }}
-      E2E_RESIDENT_EMAIL: ${{ secrets.E2E_RESIDENT_EMAIL }}
-      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
     steps:
       - name: staging secrets set?
         id: secrets
+        # Only whether each secret is set ("true"/"false"), never its value.
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING != '' }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING != '' }}
+          WORKOS_ORGANIZATION_ID: ${{ secrets.WORKOS_ORGANIZATION_ID_STAGING != '' }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL != '' }}
+          E2E_OPERATOR_EMAIL: ${{ secrets.E2E_OPERATOR_EMAIL != '' }}
+          E2E_DRIVER_EMAIL: ${{ secrets.E2E_DRIVER_EMAIL != '' }}
+          E2E_RESIDENT_EMAIL: ${{ secrets.E2E_RESIDENT_EMAIL != '' }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD != '' }}
         run: |
           missing=""
           for v in WORKOS_API_KEY WORKOS_CLIENT_ID WORKOS_ORGANIZATION_ID E2E_ADMIN_EMAIL E2E_OPERATOR_EMAIL E2E_DRIVER_EMAIL E2E_RESIDENT_EMAIL E2E_PASSWORD; do
-            [ -n "${!v}" ] || missing="$missing $v"
+            [ "${!v}" = "true" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
             echo "::notice::roles job skipped: GitHub secrets not set for$missing (see docs/MIGRATION.md §3)"
@@ -96,37 +99,51 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.secrets.outputs.ok == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: steps.secrets.outputs.ok == 'true'
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: api/uv.lock
       - if: steps.secrets.outputs.ok == 'true'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: web/package.json
       - if: steps.secrets.outputs.ok == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - name: start the API on :8000
+      - name: install
         if: steps.secrets.outputs.ok == 'true'
         run: |
           uv sync --frozen --project api
+          cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: start the API on :8000
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING }}
+          WORKOS_ORGANIZATION_ID: ${{ secrets.WORKOS_ORGANIZATION_ID_STAGING }}
+        run: |
           nohup uv run --project api uvicorn api.main:app --port 8000 > api.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8000/health && exit 0; sleep 1; done
           tail -50 api.log; exit 1
       - name: sign in per role (Playwright, WorkOS staging)
         if: steps.secrets.outputs.ok == 'true'
         working-directory: web
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_OPERATOR_EMAIL: ${{ secrets.E2E_OPERATOR_EMAIL }}
+          E2E_DRIVER_EMAIL: ${{ secrets.E2E_DRIVER_EMAIL }}
+          E2E_RESIDENT_EMAIL: ${{ secrets.E2E_RESIDENT_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         run: |
           # A fresh session-sealing password per run (32+ characters); never stored.
           export WORKOS_COOKIE_PASSWORD="$(openssl rand -base64 32)"
-          pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
           pnpm test:e2e:roles
       - name: API log on failure
         if: failure() && steps.secrets.outputs.ok == 'true'
