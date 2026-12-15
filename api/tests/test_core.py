@@ -179,6 +179,23 @@ async def test_prod_has_no_sim_routes(db, monkeypatch):
         assert (await c.get("/households")).status_code == 200
 
 
+async def test_prod_serves_no_api_docs(db, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from api.main import create_app
+
+    s = get_settings()
+    monkeypatch.setattr(s, "env", "prod")
+    monkeypatch.setattr(s, "cors_origins", "https://a.example.test")
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await c.get(path)).status_code == 404, path
+
+
+async def test_dev_serves_api_docs(client):
+    assert (await client.get("/openapi.json")).status_code == 200
+
+
 async def test_dev_keeps_sim_routes(client):
     assert (await client.get("/sim/control")).status_code != 404
 

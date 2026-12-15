@@ -45,8 +45,9 @@ async def decline(request: Request, assignment_id: str) -> dict:
 
 
 @router.post("/{assignment_id}/cancel")
-async def cancel(assignment_id: str) -> dict:
-    """Ops withdraw a driver's pickup (the driver can't make it) → request reassigning → resident is told."""
+async def cancel(request: Request, assignment_id: str) -> dict:
+    """Driver can't make it (or ops withdraw it) → revoke this one pickup → request reassigning → resident is told."""
+    await owns_assignment(get_db(), principal(request), assignment_id)
     return await _run(asg.revoke(get_db(), assignment_id, reason="driver cancelled"))
 
 

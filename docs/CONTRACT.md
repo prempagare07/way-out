@@ -113,7 +113,7 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 `{ _id, name, county, status: ready|set|go|clear, polygon, source: webhook|manual|fire, sourceUrl, updatedAt }`. `source: fire`: the simulated fire moved it (api/hazard/zones.py: zones start READY; SET when the fire first touches the zone's outline, GO when it reaches the zone's first home; forward only, never touches CLEAR; simulated zones only). `source: webhook`: set by `POST /zones/{id}/status`. *Changed:* was `tinyfish`, which older docs may still carry; the drill and TinyFish watcher fields and `tinyfishUsage` are gone.
 
 ### Also
-`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `audit` (who saw or was refused what: userId, role, kind, ids, at; see §2 Access), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
+`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `audit` (who saw or was refused what: userId, role, kind, count, ids (first 100), truncated?, at; see §2 Access), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
 
 ---
 
@@ -127,15 +127,15 @@ Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`
 |---|---|
 | public | `GET /health` |
 | ANY (any of the four roles) | `GET /hazards`, `GET /hazards/fire`, `GET /zones`, `WS /live` (the WebSocket authenticates in its handler, not by header) |
-| OPS (`operator`, `admin`) | `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, `POST /assignments/{assignment_id}/cancel`, every `/sim/*` (not in prod) |
-| `{driver}` + OPS (owner check) | `GET /vehicles/{vehicle_id}/run`, `POST /assignments/{assignment_id}/accept`, `POST /assignments/{assignment_id}/decline`, `POST /assignments/{assignment_id}/progress` |
+| OPS (`operator`, `admin`) | `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, every `/sim/*` (not in prod) |
+| `{driver}` + OPS (owner check) | `GET /vehicles/{vehicle_id}/run`, `POST /assignments/{assignment_id}/accept`, `POST /assignments/{assignment_id}/decline`, `POST /assignments/{assignment_id}/progress`, `POST /assignments/{assignment_id}/cancel` |
 | `{driver}` (owner check; ops only on simulated vehicles, not in prod) | `POST /vehicles/{vehicle_id}/presence`, `POST /vehicles/{vehicle_id}/position`, `POST /vehicles/{vehicle_id}/safety` |
 | `{driver}` + OPS | `POST /hazards/photo` |
 | internal | `/agent/*`, `/persona/*`, `PATCH /households/{household_id}/record` |
 | internal_or_ops | `POST /zones/{zone_id}/status` |
 
 - **Owner check:** a driver may act only on the vehicle whose `ownerUserId` is their user ID (an offer counts as its vehicle's). Anything else is `403`, written to `audit` as `kind: "denied"`.
-- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}` and `GET /requests/open` write one `audit` doc per call, `{userId, role, kind, ids, at}`, with the household IDs shown (never the data).
+- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}` and `GET /requests/open` write one `audit` doc per call, `{userId, role, kind, ids, at}`, with `count` and the first 100 household IDs shown (`truncated: true` when cut; never the data).
 - Rule `signed_in` (a valid token, even without a role yet) exists for the account routes that come next.
 
 ### Endpoints
@@ -161,7 +161,7 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | POST | `/assignments/{id}/approve` | → assignment |
 | POST | `/assignments/{id}/accept` | → `{result: accepted\|changed}` |
 | POST | `/assignments/{id}/decline` | → assignment |
-| POST | `/assignments/{id}/cancel` | ops withdraw a driver's pickup (they can't make it) → revoke |
+| POST | `/assignments/{id}/cancel` | driver can't make it (their own pickup), or ops withdraw it → revoke |
 | POST | `/assignments/{id}/progress` | `{status: en_route\|arrived\|completed, etaMinutes?}` → assignment. Driver app + stand-in drivers |
 | POST | `/vehicles/{id}/position` | `{lon, lat, heading, speedMps}` |
 | POST | `/vehicles/{id}/safety` | `{state, lon, lat}` |

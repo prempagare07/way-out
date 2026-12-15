@@ -72,13 +72,13 @@ ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/roads/closures"): OPS,
     ("GET", "/vehicles"): OPS,
     ("POST", "/assignments/{assignment_id}/approve"): OPS,
-    ("POST", "/assignments/{assignment_id}/cancel"): OPS,
     **dict.fromkeys(SIM_KEYS, OPS),
     # drivers (their own vehicle) and ops (any vehicle)
     ("GET", "/vehicles/{vehicle_id}/run"): DRIVER_OR_OPS,
     ("POST", "/assignments/{assignment_id}/accept"): DRIVER_OR_OPS,
     ("POST", "/assignments/{assignment_id}/decline"): DRIVER_OR_OPS,
     ("POST", "/assignments/{assignment_id}/progress"): DRIVER_OR_OPS,
+    ("POST", "/assignments/{assignment_id}/cancel"): DRIVER_OR_OPS,
     # drivers (their own vehicle); ops only on simulated vehicles outside prod (owns_vehicle(drive=True))
     ("POST", "/vehicles/{vehicle_id}/presence"): DRIVER_OR_OPS,
     ("POST", "/vehicles/{vehicle_id}/position"): DRIVER_OR_OPS,

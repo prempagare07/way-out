@@ -102,7 +102,11 @@ class ErrorsAsJson:
 def create_app() -> FastAPI:
     s = get_settings()
     # every route is checked against api/core/access.py ACCESS (a route without a row is refused)
-    app = FastAPI(title="Way Out API", version=VERSION, lifespan=lifespan, dependencies=[Depends(enforce_access)])
+    # prod serves no API docs: /docs, /redoc and /openapi.json sit outside the access table
+    docs = {} if s.env != "prod" else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(
+        title="Way Out API", version=VERSION, lifespan=lifespan, dependencies=[Depends(enforce_access)], **docs
+    )
     # gzip JSON over ~1 KB: the homes list is ~3 MB raw at 6,000 homes, ~10x smaller compressed
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(ErrorsAsJson)  # added first = inside CORS, so 500s still carry CORS headers

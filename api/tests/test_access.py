@@ -182,6 +182,29 @@ async def test_ops_view_of_households_is_audited(db, client):
     assert len(views) == 1
     v = views[0]
     assert v["userId"] == "user_test" and v["role"] == "operator" and v["ids"] == [hh["_id"]] and v["at"]
+    assert v["count"] == 1 and "truncated" not in v
+
+
+async def test_big_views_store_a_count_and_the_first_100_ids(db, client):
+    homes = [await make_household(db) for _ in range(105)]
+    assert len((await client.get("/households")).json()) == 105
+    v = await db.audit.find_one({"kind": "households"})
+    assert v["count"] == 105 and v["truncated"] is True
+    assert len(v["ids"]) == 100 and set(v["ids"]) <= {h["_id"] for h in homes}
+
+
+async def test_driver_cancels_only_their_own_pickup(db, anon_client):
+    mine = await make_vehicle(db, ownerUserId="user_driver")
+    other = await make_vehicle(db, ownerUserId="user_someone_else")
+    req = await make_request(db, status="offered")
+    theirs = await make_assignment(db, req["_id"], other["_id"], status="accepted")
+    h = {"Authorization": f"Bearer {token_for('driver', user_id='user_driver')}"}
+    assert (await anon_client.post(f"/assignments/{theirs['_id']}/cancel", headers=h)).status_code == 403
+    assert (await db.assignments.find_one({"_id": theirs["_id"]}))["status"] == "accepted"
+    own_req = await make_request(db, status="driver_accepted")
+    own = await make_assignment(db, own_req["_id"], mine["_id"], status="accepted")
+    r = await anon_client.post(f"/assignments/{own['_id']}/cancel", headers=h)
+    assert r.status_code == 200, r.text
 
 
 async def test_vehicles_volunteer_is_gone(client, db):
