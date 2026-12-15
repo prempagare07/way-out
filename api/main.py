@@ -124,6 +124,7 @@ def create_app() -> FastAPI:
         allow_origins=[o.strip() for o in s.cors_origins.split(",")],
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After"],  # the web app tells people how long to wait after a 429
     )
     for module in ROUTERS + (DEV_ROUTERS if s.env != "prod" else []):
         app.include_router(module.router)

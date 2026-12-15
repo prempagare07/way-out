@@ -35,7 +35,14 @@ const OPTIONS: { mode: ThemeMode; label: string }[] = [
  * System / Light / Dark. System is the default; the choice is remembered on this device.
  * labels: "never" (icons only), "wide" (labels from the sm breakpoint up), "always".
  */
-export function ThemeToggle({ labels = "never" }: { labels?: "never" | "wide" | "always" }) {
+export function ThemeToggle({
+  labels = "never",
+  large = false,
+}: {
+  labels?: "never" | "wide" | "always";
+  /** 48 px buttons (resident and driver screens). */
+  large?: boolean;
+}) {
   const { mode, setMode } = useTheme();
   const labelClass = labels === "always" ? "" : labels === "wide" ? "hidden sm:inline" : "sr-only";
   return (
@@ -48,7 +55,7 @@ export function ThemeToggle({ labels = "never" }: { labels?: "never" | "wide" | 
           aria-checked={mode === o.mode}
           title={`${o.label} theme`}
           onClick={() => setMode(o.mode)}
-          className={`flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-2 transition-colors ${
+          className={`flex ${large ? "h-12 min-w-12" : "h-7 min-w-7"} items-center justify-center gap-1.5 rounded-full px-2 transition-colors ${
             mode === o.mode ? "bg-panel-2 text-accent ring-1 ring-line" : "text-muted hover:text-ink"
           }`}
         >

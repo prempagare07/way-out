@@ -1,0 +1,181 @@
+"use client";
+
+/**
+ * /console/drivers: applications to drive, oldest first. Approve makes the person a driver with their own car
+ * (POST /drivers/applications/{id}/approve); Reject asks once more, and they may apply again.
+ */
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { errorText, Notice } from "@/components/form";
+import { AppHeader } from "@/components/ui";
+import { api, type DriverApplication } from "@/lib/api";
+
+function since(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+type Outcome = { kind: "approved" | "rejected" } | { kind: "error"; text: string };
+
+function Row({ app, onDone }: { app: DriverApplication; onDone: () => void }) {
+  const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  async function decide(kind: "approve" | "reject") {
+    setBusy(kind);
+    setOutcome(null);
+    try {
+      if (kind === "approve") await api.approveApplication(app.id);
+      else await api.rejectApplication(app.id);
+      setOutcome({ kind: kind === "approve" ? "approved" : "rejected" });
+      onDone();
+    } catch (err) {
+      setOutcome({
+        kind: "error",
+        text: errorText(err, kind === "approve" ? "approve this application" : "reject this application"),
+      });
+    } finally {
+      setBusy(null);
+      setConfirming(false);
+    }
+  }
+
+  const decided = outcome && outcome.kind !== "error";
+  const btn = "btn min-h-12 px-5 text-base";
+  return (
+    <li className="card p-5">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-lg font-semibold tracking-[-0.01em] text-ink">{app.name}</h2>
+          <p className="break-words text-base text-ink">{app.address}</p>
+          <p className="text-base text-muted">
+            {app.seats} {app.seats === 1 ? "seat" : "seats"} for riders
+            {app.wheelchair ? ", room for a wheelchair" : ""}. Calls {app.consent?.calls ? "on" : "off"}, texts{" "}
+            {app.consent?.texts ? "on" : "off"}. Applied {since(app.createdAt)}.
+          </p>
+        </div>
+        {!decided && (
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {confirming ? (
+              <div role="group" aria-labelledby={`${app.id}-confirm`} className="flex flex-wrap items-center gap-2">
+                <p id={`${app.id}-confirm`} className="w-full text-base text-ink md:text-right">
+                  Reject this application? {app.name} can apply again.
+                </p>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void decide("reject")} autoFocus>
+                  {busy === "reject" ? "Rejecting…" : "Reject application"}
+                </button>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => setConfirming(false)}>
+                  Keep it
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`${btn} border-accent/60 font-semibold text-accent hover:border-accent`}
+                  disabled={!!busy}
+                  onClick={() => void decide("approve")}
+                >
+                  {busy === "approve" ? "Approving…" : "Approve"}
+                </button>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => setConfirming(true)}>
+                  Reject
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <div aria-live="polite">
+        {outcome && (
+          <div className="mt-4">
+            {outcome.kind === "approved" ? (
+              <Notice tone="done">
+                Approved. {app.name} becomes a driver the next time they open Way Out, and their car is on the map.
+              </Notice>
+            ) : outcome.kind === "rejected" ? (
+              <Notice tone="info">Rejected. {app.name} can apply again.</Notice>
+            ) : (
+              <Notice tone="error">{outcome.kind === "error" ? outcome.text : null}</Notice>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function Applications() {
+  const [apps, setApps] = useState<DriverApplication[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [decidedCount, setDecidedCount] = useState(0);
+
+  const load = useCallback(async () => {
+    setProblem(null);
+    try {
+      setApps(await api.driverApplications("pending"));
+    } catch (err) {
+      setProblem(errorText(err, "load the applications"));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const waiting = apps ? apps.length - decidedCount : 0;
+
+  return (
+    <>
+      <AppHeader />
+      <main className="min-h-dvh">
+        <div className="mx-auto max-w-4xl px-4 pt-8 pb-16 sm:px-6 sm:pt-12">
+          <Link
+            href="/console"
+            className="inline-flex min-h-12 items-center text-base font-medium text-accent underline underline-offset-4"
+          >
+            Back to the console
+          </Link>
+          <h1 className="display mt-2 text-[2rem] text-ink sm:text-[2.5rem]">Driver applications</h1>
+          <p className="mt-2 text-base text-muted" aria-live="polite">
+            {apps === null
+              ? "Loading…"
+              : waiting === 0
+                ? "Nothing waiting for review."
+                : `${waiting} waiting for review, oldest first. Approving gives the person the driver role and adds their car to the map.`}
+          </p>
+          <div className="mt-6">
+            {problem ? (
+              <Notice tone="error">
+                {problem}{" "}
+                <button type="button" className="font-medium underline underline-offset-4" onClick={() => void load()}>
+                  Try again
+                </button>
+              </Notice>
+            ) : apps === null ? (
+              <div
+                role="status"
+                aria-label="Loading applications"
+                className="h-40 animate-pulse rounded-[1.25rem] bg-panel-2"
+              />
+            ) : apps.length === 0 ? (
+              <p className="card p-6 text-base text-muted">
+                When someone applies to drive from their account, their application shows up here.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {apps.map((a) => (
+                  <Row key={a.id} app={a} onDone={() => setDecidedCount((n) => n + 1)} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}

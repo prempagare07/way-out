@@ -38,7 +38,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: [/roles\.setup\.ts/, /roles\.spec\.ts/],
+      testIgnore: [/roles\.setup\.ts/, /roles\.spec\.ts/, /screens\.spec\.ts/],
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${PORT}` },
     },
     {
@@ -48,7 +48,7 @@ export default defineConfig({
     },
     {
       name: "roles",
-      testMatch: /roles\.spec\.ts/,
+      testMatch: /(roles|screens)\.spec\.ts/,
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${AUTH_PORT}` },
     },

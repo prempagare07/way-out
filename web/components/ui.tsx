@@ -21,11 +21,16 @@ export function Mark({ className = "h-6 w-6" }: { className?: string }) {
   );
 }
 
-export function Wordmark({ href = "/" }: { href?: string }) {
+export function Wordmark({ href = "/", large = false }: { href?: string; large?: boolean }) {
   return (
-    <Link href={href} className="flex items-center gap-2 rounded-full pr-1" aria-label="Way Out home">
+    <Link href={href} className={`flex items-center gap-2 rounded-full pr-1 ${large ? "min-h-12" : ""}`} aria-label="Way Out home">
       <Mark />
-      <span className="whitespace-nowrap text-[1.15rem] font-semibold tracking-[-0.03em] text-ink">
+      {/* Very narrow phones show the mark only, so the header's buttons fit without scrolling sideways. */}
+      <span
+        className={`whitespace-nowrap text-[1.15rem] font-semibold tracking-[-0.03em] text-ink ${
+          large ? "max-[399px]:sr-only" : "max-[359px]:sr-only"
+        }`}
+      >
         Way Out<span className="text-accent">.</span>
       </span>
     </Link>
@@ -90,8 +95,21 @@ export function LiveChip() {
   );
 }
 
-/** The header on every screen. `floating` = a glass bar over the map (console). */
-export function AppHeader({ floating = false, right }: { floating?: boolean; right?: React.ReactNode }) {
+/**
+ * The header on every screen. `floating` = a glass bar over the map (console). `nav={false}` drops the ops
+ * screens' tabs (residents and drivers on /me can't open them). `large`: 48 px targets (resident and driver screens).
+ */
+export function AppHeader({
+  floating = false,
+  right,
+  nav = true,
+  large = false,
+}: {
+  floating?: boolean;
+  right?: React.ReactNode;
+  nav?: boolean;
+  large?: boolean;
+}) {
   return (
     <header
       className={
@@ -114,16 +132,20 @@ export function AppHeader({ floating = false, right }: { floating?: boolean; rig
           </div>
         </>
       ) : (
-        <div className="mx-auto grid max-w-7xl grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-3 sm:px-6">
-          <Wordmark />
-          <NavPill className="hidden justify-self-center md:flex" />
+        <div
+          className={`mx-auto grid max-w-7xl grid-cols-[auto_1fr_auto] items-center px-4 sm:px-6 ${large ? "gap-2 py-2" : "gap-3 py-3"}`}
+        >
+          <Wordmark large={large} />
+          {nav ? <NavPill className="hidden justify-self-center md:flex" /> : <span />}
           <div className="flex items-center gap-2">
             {right}
             <LiveChip />
-            <ThemeToggle />
-            <AccountMenu />
+            <span className={large ? "max-[359px]:hidden" : ""}>
+              <ThemeToggle large={large} />
+            </span>
+            <AccountMenu large={large} />
           </div>
-          <NavPill className="col-span-3 md:hidden" />
+          {nav && <NavPill className="col-span-3 md:hidden" />}
         </div>
       )}
     </header>

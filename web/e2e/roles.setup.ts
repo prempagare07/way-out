@@ -5,7 +5,7 @@ import { authFile, E2E_USERS, e2eMissing } from "./users";
 /**
  * Signs in each WorkOS staging test user through the hosted AuthKit page (email, then password), checks they
  * land on their role's screen, and saves the session for the `roles` project. Needs the API on :8000
- * (/welcome calls POST /me/join). /me and /admin are built in Task 8: landing there on a 404 is fine for now.
+ * (/welcome calls POST /me/join).
  */
 const API = "http://localhost:8000";
 const missing = e2eMissing();
