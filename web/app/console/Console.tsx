@@ -223,6 +223,7 @@ export function Console() {
   const [standIns, setStandIns] = useState<StandIns | null>(null);
   // The prod off switch (/ops/control): real phone calls, and whether the simulated fire moves zones.
   const [ops, setOps] = useState<OpsControl | null>(null);
+  const [opsFailed, setOpsFailed] = useState(false); // GET /ops/control failed: say so, never guess the state
   const [pendingApps, setPendingApps] = useState<number | null>(null);
   const ready = useLive((s) => s.ready);
   const [statics, setStatics] = useState<Statics>({ hazards: [], closures: [], shelters: [], zones: [] });
@@ -282,13 +283,18 @@ export function Console() {
     return () => clearInterval(t);
   }, []);
   const loadOps = useCallback(() => {
-    api.opsControl().then(setOps, () => undefined);
+    setOpsFailed(false);
+    api.opsControl().then(setOps, () => {
+      setOps(null);
+      setOpsFailed(true);
+    });
   }, []);
-  // On open and on each /live sign-in (`ready`): the switches, and how many driver applications wait.
+  // On open and on each /live sign-in (`ready`): the switches, and how many driver applications wait
+  // (a count only, so opening the console doesn't write an audit row).
   useEffect(() => {
     loadOps();
-    api.driverApplications("pending").then(
-      (r) => setPendingApps(r.length),
+    api.pendingApplicationCount().then(
+      (r) => setPendingApps(r.pending),
       () => undefined,
     );
   }, [loadOps, ready]);
@@ -992,6 +998,15 @@ export function Console() {
           </>
         )}
         <span className="h-5 w-px bg-line" />
+        {opsFailed ? (
+          <span role="alert" className="flex items-center gap-2 whitespace-nowrap px-1 text-xs text-ink">
+            Couldn&rsquo;t load the call and zone switches.
+            <button type="button" className="btn min-h-8" onClick={loadOps}>
+              Try again
+            </button>
+          </span>
+        ) : (
+          <>
         <OpsToggle
           label="Real phone calls"
           title="Off: Way Out never rings a real phone (dialer and callbacks). Stand-in calls still run."
@@ -1006,6 +1021,8 @@ export function Console() {
           disabled={!!busy}
           onChange={(v) => run("Fire sets zones", async () => setOps(await api.opsControl({ fireZones: v })))}
         />
+          </>
+        )}
         <span className="h-5 w-px bg-line" />
         <button className="btn min-h-8" onClick={() => setPanels((v) => !v)}>
           {panels ? "Hide lists" : "Show lists"}

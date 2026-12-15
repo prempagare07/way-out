@@ -5,10 +5,10 @@
  * (POST /drivers/applications/{id}/approve); Reject asks once more, and they may apply again.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, Notice } from "@/components/form";
 import { AppHeader } from "@/components/ui";
-import { api, type DriverApplication } from "@/lib/api";
+import { api, ApiError, type DriverApplication } from "@/lib/api";
 
 function since(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -19,22 +19,36 @@ function since(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-type Outcome = { kind: "approved" | "rejected" } | { kind: "error"; text: string };
+// "taken": another operator decided it first (409); the list is reloaded.
+type Outcome = { kind: "approved" | "rejected" | "taken" } | { kind: "error"; text: string };
 
-function Row({ app, onDone }: { app: DriverApplication; onDone: () => void }) {
+function Row({
+  app,
+  outcome,
+  setOutcome,
+  onConflict,
+}: {
+  app: DriverApplication;
+  outcome: Outcome | undefined;
+  setOutcome: (o: Outcome | undefined) => void;
+  onConflict: () => void;
+}) {
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   async function decide(kind: "approve" | "reject") {
     setBusy(kind);
-    setOutcome(null);
+    setOutcome(undefined);
     try {
       if (kind === "approve") await api.approveApplication(app.id);
       else await api.rejectApplication(app.id);
       setOutcome({ kind: kind === "approve" ? "approved" : "rejected" });
-      onDone();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setOutcome({ kind: "taken" });
+        onConflict();
+        return;
+      }
       setOutcome({
         kind: "error",
         text: errorText(err, kind === "approve" ? "approve this application" : "reject this application"),
@@ -100,6 +114,8 @@ function Row({ app, onDone }: { app: DriverApplication; onDone: () => void }) {
               </Notice>
             ) : outcome.kind === "rejected" ? (
               <Notice tone="info">Rejected. {app.name} can apply again.</Notice>
+            ) : outcome.kind === "taken" ? (
+              <Notice tone="info">Another operator already decided this application. The list is up to date.</Notice>
             ) : (
               <Notice tone="error">{outcome.kind === "error" ? outcome.text : null}</Notice>
             )}
@@ -113,12 +129,20 @@ function Row({ app, onDone }: { app: DriverApplication; onDone: () => void }) {
 export function Applications() {
   const [apps, setApps] = useState<DriverApplication[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [decidedCount, setDecidedCount] = useState(0);
+  // What happened to each application on this screen; decided ones stay listed with their outcome.
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const outcomesRef = useRef(outcomes); // read by load() without making it change on every decision
 
   const load = useCallback(async () => {
     setProblem(null);
     try {
-      setApps(await api.driverApplications("pending"));
+      const pending = await api.driverApplications("pending");
+      // Keep rows decided here (they've left the pending list) so their outcome stays on screen.
+      setApps((prev) => {
+        const ids = new Set(pending.map((a) => a.id));
+        const kept = (prev ?? []).filter((a) => !ids.has(a.id) && outcomesRef.current[a.id]);
+        return [...pending, ...kept].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      });
     } catch (err) {
       setProblem(errorText(err, "load the applications"));
     }
@@ -127,7 +151,11 @@ export function Applications() {
     void load();
   }, [load]);
 
-  const waiting = apps ? apps.length - decidedCount : 0;
+  const decided = (id: string) => {
+    const o = outcomes[id];
+    return !!o && o.kind !== "error";
+  };
+  const waiting = apps ? apps.filter((a) => !decided(a.id)).length : 0;
 
   return (
     <>
@@ -169,7 +197,21 @@ export function Applications() {
             ) : (
               <ul className="space-y-3">
                 {apps.map((a) => (
-                  <Row key={a.id} app={a} onDone={() => setDecidedCount((n) => n + 1)} />
+                  <Row
+                    key={a.id}
+                    app={a}
+                    outcome={outcomes[a.id]}
+                    setOutcome={(o) =>
+                      setOutcomes((all) => {
+                        const next = { ...all };
+                        if (o) next[a.id] = o;
+                        else delete next[a.id];
+                        outcomesRef.current = next;
+                        return next;
+                      })
+                    }
+                    onConflict={() => void load()}
+                  />
                 ))}
               </ul>
             )}

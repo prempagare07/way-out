@@ -43,16 +43,20 @@ export function AddressSearch({
 
   useEffect(() => {
     const text = q.trim();
+    // Every change bumps the sequence, so an answer for older text (or from before a pick) is never shown.
+    const n = ++seq.current;
     if (text === picked || text.length < 4) {
       setHits([]);
+      setOpen(false);
       setState("idle");
       return;
     }
-    const n = ++seq.current;
+    const abort = new AbortController();
     const t = setTimeout(async () => {
       setState("loading");
       try {
-        const r = await fetch(`${PHOTON}?q=${encodeURIComponent(text)}&limit=8&lang=en`);
+        const r = await fetch(`${PHOTON}?q=${encodeURIComponent(text)}&limit=8&lang=en`, { signal: abort.signal });
+        if (!r.ok) throw new Error(`geocoder ${r.status}`);
         const j = (await r.json()) as {
           features: { geometry: { coordinates: [number, number] }; properties: Record<string, string> }[];
         };
@@ -71,10 +75,13 @@ export function AddressSearch({
         setOpen(true);
         setState(found.length ? "idle" : "none");
       } catch {
-        if (n === seq.current) setState("offline");
+        if (!abort.signal.aborted && n === seq.current) setState("offline");
       }
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      abort.abort(); // typing on (or picking) cancels the lookup still in flight
+    };
   }, [q, picked]);
 
   function pick(h: Hit) {
