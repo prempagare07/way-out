@@ -71,14 +71,21 @@ function NavPill({ className = "" }: { className?: string }) {
 
 export function LiveChip() {
   const connected = useLive((s) => s.connected);
+  const denied = useLive((s) => s.denied);
+  const label = denied ? "No access" : connected ? "Live data" : "Reconnecting";
+  const title = denied
+    ? "Your account has no access to live updates. Ask a Way Out admin."
+    : connected
+      ? "Connected to live updates"
+      : "Reconnecting to live updates";
   return (
-    <span className="chip" title={connected ? "Connected to live updates" : "Reconnecting to live updates"}>
+    <span className="chip" title={title}>
       <span className="relative flex h-1.5 w-1.5">
         {connected && <span className="absolute inset-0 animate-ping-slow rounded-full bg-out" />}
-        <span className={`relative h-1.5 w-1.5 rounded-full ${connected ? "bg-out" : "bg-unknown"}`} />
+        <span className={`relative h-1.5 w-1.5 rounded-full ${connected ? "bg-out" : denied ? "bg-help" : "bg-unknown"}`} />
       </span>
       {/* Dot only on phones, so the header fits with the account button. */}
-      <span className="max-sm:sr-only">{connected ? "Live data" : "Reconnecting"}</span>
+      <span className="max-sm:sr-only">{label}</span>
     </span>
   );
 }

@@ -3,9 +3,11 @@
  * Components render from the store, so map, lists and counters move together.
  *
  * Sign-in: the first frame is {"type":"auth","token"}; the server answers {"type":"ready","role"} and only then
- * sends events. After every `ready` we re-fetch current state over REST (`ready` in the store ticks, so pages
- * reload theirs too), so nothing is missed. About a minute before the token expires we send a fresh auth frame
- * on the same socket. Close 4401 (bad or expired token): reconnect after 1 s with a refreshed token.
+ * sends events. After the first `ready` on each socket we re-fetch current state over REST (`ready` in the
+ * store ticks, so pages reload theirs too), so nothing is missed. About a minute before the token expires we
+ * send a fresh auth frame on the same socket; its `ready` only confirms (no reload, unless the role changed).
+ * Close 4401 (bad or expired token): reconnect after 1 s with a refreshed token, or go to /login when the
+ * session can't be refreshed. Close 4403 (no role): stop and show "No access".
  */
 import { create } from "zustand";
 import { API_URL, api, getToken, refreshToken } from "./api";
@@ -17,8 +19,12 @@ type LiveEvent = { type: string; data: Doc & Record<string, unknown>; at: string
 
 type LiveState = {
   connected: boolean;
-  /** Counts `ready` frames. Pages reload their own REST state when it changes. */
+  /** Counts sign-ins on /live (first `ready` per socket). Pages reload their own REST state when it changes. */
   ready: number;
+  /** The role /live signed in with (null until then). resync() fetches only what this role may read. */
+  role: string | null;
+  /** The server closed 4403: signed in, but no role that may use /live. We stop reconnecting. */
+  denied: boolean;
   households: ById;
   requests: ById;
   assignments: ById;
@@ -44,6 +50,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let renewTimer: ReturnType<typeof setTimeout> | null = null;
 let freshToken = false; // the last close was 4401: refresh the token before signing in again
 const UNAUTHORIZED = 4401;
+const FORBIDDEN = 4403;
+const OPS = new Set(["operator", "admin"]);
 const RENEW_BEFORE_MS = 60_000;
 // Events wait here for up to FLUSH_MS, then land in the store together (one render, not one per event).
 const FLUSH_MS = 120;
@@ -59,6 +67,8 @@ function flush() {
 export const useLive = create<LiveState>((set, get) => ({
   connected: false,
   ready: 0,
+  role: null,
+  denied: false,
   households: {},
   requests: {},
   assignments: {},
@@ -126,12 +136,16 @@ export const useLive = create<LiveState>((set, get) => ({
     }),
 
   resync: async () => {
+    // Drivers and residents may read hazards only; the rest is ops data (CONTRACT §Access).
+    const ops = OPS.has(get().role ?? "");
+    const skip = Promise.reject<never>(new Error("not for this role"));
+    skip.catch(() => {});
     const results = await Promise.allSettled([
-      api.households(),
-      api.openRequests(),
-      api.vehicles(),
+      ops ? api.households() : skip,
+      ops ? api.openRequests() : skip,
+      ops ? api.vehicles() : skip,
       api.hazards(),
-      api.latestPlan(),
+      ops ? api.latestPlan() : skip,
     ]);
     const [hh, rq, vh, hz, pl] = results;
     set({
@@ -198,11 +212,21 @@ function open() {
   const url = API_URL.replace(/^http/, "ws") + "/live";
   const ws = new WebSocket(url);
   socket = ws;
+  let signedInAs: string | null | undefined; // this socket's role; undefined until its first ready
   ws.onopen = async () => {
-    const token = await (freshToken ? refreshToken() : getToken()).catch(() => undefined);
+    const forced = freshToken;
+    const token = await (forced ? refreshToken() : getToken()).catch(() => undefined);
     freshToken = false;
     if (socket !== ws) return;
-    if (!token) return ws.close(); // signed out: back off and try again
+    if (!token) {
+      // After a 4401 the session couldn't be refreshed: it has ended. Sign in again rather than cycle.
+      if (forced) {
+        stop(ws);
+        window.location.assign("/login");
+        return;
+      }
+      return ws.close(); // not signed in yet: back off and try again
+    }
     sendAuth(ws, token);
   };
   ws.onmessage = (m) => {
@@ -213,8 +237,11 @@ function open() {
       return; /* ignore malformed */
     }
     if (e.type === "ready") {
+      const role = (e as unknown as { role?: string | null }).role ?? null;
       retry = 0;
-      useLive.setState((s) => ({ connected: true, ready: s.ready + 1 }));
+      if (signedInAs !== undefined && signedInAs === role) return; // a renewal: still signed in, nothing missed
+      signedInAs = role;
+      useLive.setState((s) => ({ connected: true, denied: false, role, ready: s.ready + 1 }));
       void useLive.getState().resync();
       return;
     }
@@ -227,6 +254,10 @@ function open() {
     socket = null;
     if (renewTimer) clearTimeout(renewTimer);
     renewTimer = null;
+    if (ev.code === FORBIDDEN) {
+      useLive.setState({ denied: true }); // no role for /live: retrying won't change that
+      return;
+    }
     if (refs > 0) {
       // 4401: sign in again with a refreshed token after 1 s (longer if it keeps failing).
       if (ev.code === UNAUTHORIZED) freshToken = true;
@@ -235,6 +266,13 @@ function open() {
     }
   };
   ws.onerror = () => ws.close();
+}
+
+/** Close this socket for good (no reconnect). */
+function stop(ws: WebSocket) {
+  if (socket === ws) socket = null;
+  ws.close();
+  useLive.setState({ connected: false });
 }
 
 function close() {

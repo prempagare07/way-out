@@ -10,7 +10,6 @@
  * While this page is open the vehicle belongs to the phone; stand-in drivers leave it alone.
  */
 import Link from "next/link";
-import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SimBadge } from "@/components/Shell";
@@ -19,7 +18,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Arrow, LiveChip, Ring, Wordmark } from "@/components/ui";
 import { api, ApiError, type DriverRun, type RunStop, type Seats } from "@/lib/api";
 import { useLive } from "@/lib/live";
-import { isRole, landingFor, type Role } from "@/lib/roles";
+import { landingFor, type Role } from "@/lib/roles";
 
 export type Need = { seats?: number; wheelchair?: number; stretcher?: number; crew?: number; lift?: boolean };
 type Gps = { lon: number; lat: number; heading?: number; speedMps?: number };
@@ -421,10 +420,11 @@ function SosButton({ vehicleId, gps }: { vehicleId: string; gps: Gps | null }) {
 }
 
 // ── the driver's screen ──────────────────────────────────────────────────────
-function DriverScreen({ vehicleId }: { vehicleId: string }) {
+function DriverScreen({ vehicleId, role }: { vehicleId: string; role: Role }) {
   const connect = useLive((s) => s.connect);
   const connected = useLive((s) => s.connected);
   const ready = useLive((s) => s.ready);
+  const denied = useLive((s) => s.denied);
   const assignments = useLive((s) => s.assignments);
   const requests = useLive((s) => s.requests);
 
@@ -442,14 +442,13 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
   useEffect(() => connect(), [connect]);
 
   const router = useRouter();
-  const { role } = useAuth();
   const refresh = useCallback(async () => {
     try {
       setData(await api.run(vehicleId));
       setError(null);
     } catch (e) {
       // 403: this car isn't yours any more (handed over). Go back to your own start screen.
-      if (e instanceof ApiError && e.status === 403) return router.replace(isRole(role) ? landingFor(role) : "/welcome");
+      if (e instanceof ApiError && e.status === 403) return router.replace(landingFor(role));
       setError((e as Error).message);
     }
   }, [vehicleId, role, router]);
@@ -565,7 +564,7 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
                   ? "on"
                   : "on · outside canyon (demo)"}
           </span>
-          {!connected && <span className="text-help">reconnecting</span>}
+          {!connected && <span className="text-help">{denied ? "no live access" : "reconnecting"}</span>}
         </div>
       </header>
 
@@ -831,6 +830,6 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
 
 export function Driver({ role }: { role: Role }) {
   const v = useSearchParams().get("v");
-  if (v) return <DriverScreen vehicleId={v} />;
+  if (v) return <DriverScreen vehicleId={v} role={role} />;
   return role === "driver" ? <OwnVehicle /> : <Picker />;
 }
