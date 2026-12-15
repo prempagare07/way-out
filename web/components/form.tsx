@@ -85,7 +85,7 @@ export function Stepper({
   const btn =
     "grid h-12 w-12 shrink-0 place-items-center rounded-full border border-muted bg-panel text-xl text-ink transition-colors hover:bg-panel-2 disabled:opacity-40";
   return (
-    <div role="group" aria-labelledby={`${id}-l`} aria-describedby={hint ? `${id}-h` : undefined}>
+    <div role="group" aria-labelledby={`${id}-l`}>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p id={`${id}-l`} className="text-base font-medium text-ink">
@@ -107,9 +107,27 @@ export function Stepper({
           >
             −
           </button>
-          <output aria-live="polite" className="w-8 text-center text-xl font-semibold tabular-nums text-ink">
+          {/* The number is a spinbutton: arrow keys change it, and it carries the error (marked invalid,
+              described by it), so useFocusFirstError lands here. */}
+          <div
+            role="spinbutton"
+            tabIndex={0}
+            aria-labelledby={`${id}-l`}
+            aria-describedby={[hint ? `${id}-h` : "", error ? `${id}-e` : ""].filter(Boolean).join(" ") || undefined}
+            aria-invalid={error ? true : undefined}
+            aria-valuenow={value}
+            aria-valuemin={min}
+            aria-valuemax={max}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp" && value < max) onChange(value + 1);
+              else if (e.key === "ArrowDown" && value > min) onChange(value - 1);
+              else return;
+              e.preventDefault();
+            }}
+            className="grid h-12 w-12 place-items-center rounded-xl text-xl font-semibold tabular-nums text-ink"
+          >
             {value}
-          </output>
+          </div>
           <button
             type="button"
             className={btn}
@@ -155,7 +173,11 @@ export function CheckRow({
 /** After a failed submit, move focus to the first field marked invalid (so its error is read out). */
 export function useFocusFirstError(form: React.RefObject<HTMLFormElement | null>, errors: Record<string, string>) {
   useEffect(() => {
-    if (Object.keys(errors).length) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (!Object.keys(errors).length) return;
+    const el = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    // Centred, so the sticky header never covers the field that has focus.
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "center" });
   }, [form, errors]);
 }
 
@@ -183,7 +205,11 @@ export function fieldText(e: unknown): Record<string, string> {
 }
 
 /** One sentence for an API error that isn't about a single field. */
-export function errorText(e: unknown, what: string): string {
+/**
+ * One sentence for an API error. `shown`: the field names this form marks next to its fields; a 422 about any
+ * other field (or none) shows the API's own message, so nothing points at a field that isn't marked.
+ */
+export function errorText(e: unknown, what: string, shown: readonly string[] = []): string {
   if (e instanceof ApiError) {
     if (e.status === 429) {
       const min = e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : null;
@@ -191,7 +217,8 @@ export function errorText(e: unknown, what: string): string {
         ? `Too many tries. Wait ${min} minute${min === 1 ? "" : "s"} and try again.`
         : "Too many tries. Wait a few minutes and try again.";
     }
-    if (e.status === 422 && Object.keys(e.fields).length) return "Check the fields marked below.";
+    if (e.status === 422 && Object.keys(e.fields).some((k) => shown.includes(k)))
+      return "Check the fields marked below.";
     if (e.status === 401) return "Your session ended. Reload the page to sign in again.";
     if (e.status === 403) return "Your account can't do this. Ask a Way Out admin.";
     if (e.status >= 500) return `Couldn't ${what}. Way Out's server had a problem. Try again in a minute.`;

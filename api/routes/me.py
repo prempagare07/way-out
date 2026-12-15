@@ -13,7 +13,7 @@ from api.core.config import get_settings
 from api.core.db import get_db
 from api.core.util import new_id, utcnow
 from api.core.workos import WorkOS, WorkOSError, get_workos, role_of
-from api.models.account import CONSENT_TEXT_VERSION, DriverApplicationIn, HouseholdIn
+from api.models.account import CONSENT_TEXT_VERSION, Consent, DriverApplicationIn, MyHouseholdIn
 from api.routes._util import out
 from api.routes.households import household_fields, new_household
 
@@ -91,18 +91,24 @@ async def get_household(request: Request) -> dict | None:
 
 
 @router.put("/household")
-async def put_household(request: Request, body: HouseholdIn) -> dict:
-    """Create or update the caller's one household. Consent is stamped (time, wording version, `self`)."""
+async def put_household(request: Request, body: MyHouseholdIn) -> dict:
+    """Create or update the caller's one household. Consent is stamped (time, wording version, `self`).
+    `phone` may be left out once the household exists (the stored number is kept); the first save needs it."""
     p = principal(request)
     ratelimit.check(f"household:{p.user_id}", 20, 3600)
     db = get_db()
     fields = await household_fields(db, body, "self", p.user_id)
+    # Without a phone, only an existing household is updated (never upserted), so none is made without one.
     doc = await db.households.find_one_and_update(
         {"ownerUserId": p.user_id},
         {"$set": fields, "$setOnInsert": {"_id": new_id("hh"), **new_household(), "createdAt": utcnow()}},
-        upsert=True,
+        upsert=body.phone is not None,
         return_document=ReturnDocument.AFTER,
     )
+    if doc is None:
+        raise HTTPException(
+            422, [{"type": "missing", "loc": ["body", "phone"], "msg": "a phone number is needed the first time"}]
+        )
     return out(doc)
 
 
@@ -135,6 +141,26 @@ async def apply_to_drive(request: Request, body: DriverApplicationIn) -> dict:
     except DuplicateKeyError:
         raise HTTPException(409, "you already have a driver application") from None
     return out(doc)
+
+
+@router.put("/driver-application/consent")
+async def change_driver_consent(request: Request, body: Consent) -> dict:
+    """`{calls, texts}`: change the consent on the caller's open (pending or approved) application, and on the car
+    an approval gave them. Stamped like a household's. 404 without an open application. → the application"""
+    p = principal(request)
+    db = get_db()
+    consent = {**body.model_dump(), "at": utcnow(), "textVersion": CONSENT_TEXT_VERSION, "source": "self"}
+    app = await db.driverApplications.find_one_and_update(
+        {"userId": p.user_id, "status": {"$in": OPEN_APPLICATION}},
+        {"$set": {"consent": consent}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if app is None:
+        raise HTTPException(404, "no open driver application")
+    if app.get("vehicleId"):
+        own_car = {"_id": app["vehicleId"], "ownerUserId": p.user_id}
+        await db.vehicles.update_one(own_car, {"$set": {"consent": consent}})
+    return out(app)
 
 
 @router.get("/driver-application")

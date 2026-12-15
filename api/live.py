@@ -62,7 +62,10 @@ def visible(p: Principal, owned: set[str], type_: str, data: dict) -> bool:
             return data.get("id") in owned
         if type_ == "assignment.updated":
             return data.get("vehicleId") in owned
+        # a ride on their car, or a request from their own household (drivers live somewhere too: /me)
         if type_ == "request.updated":
+            return data.get("id") in owned or data.get("householdId") in owned
+        if type_ == "household.updated":
             return data.get("id") in owned
     if p.role == "resident":
         if type_ == "household.updated":
@@ -73,21 +76,23 @@ def visible(p: Principal, owned: set[str], type_: str, data: dict) -> bool:
 
 
 async def _load(db: AsyncIOMotorDatabase, p: Principal) -> tuple[set[str], dict[str, str]]:
-    """The owned set, and for drivers which vehicle each owned request rides on."""
-    if p.role == "driver":
-        vehicles = [v["_id"] async for v in db.vehicles.find({"ownerUserId": p.user_id}, {"_id": 1})]
-        if not vehicles:
-            return set(), {}
-        q = {"vehicleId": {"$in": vehicles}, "status": {"$in": sorted(DRIVER_RIDE_STATUSES)}}
-        rides = {a["requestId"]: a["vehicleId"] async for a in db.assignments.find(q, {"requestId": 1, "vehicleId": 1})}
-        return {*vehicles, *rides}, rides
+    """The owned set, and for drivers which vehicle each owned request rides on. Residents and drivers both own
+    their household; drivers also own their cars and the requests riding on them."""
+    if p.role not in ("driver", "resident"):
+        return set(), {}
+    homes = {h["_id"] async for h in db.households.find({"ownerUserId": p.user_id}, {"_id": 1})}
     if p.role == "resident":
-        return {h["_id"] async for h in db.households.find({"ownerUserId": p.user_id}, {"_id": 1})}, {}
-    return set(), {}
+        return homes, {}
+    vehicles = [v["_id"] async for v in db.vehicles.find({"ownerUserId": p.user_id}, {"_id": 1})]
+    if not vehicles:
+        return homes, {}
+    q = {"vehicleId": {"$in": vehicles}, "status": {"$in": sorted(DRIVER_RIDE_STATUSES)}}
+    rides = {a["requestId"]: a["vehicleId"] async for a in db.assignments.find(q, {"requestId": 1, "vehicleId": 1})}
+    return {*homes, *vehicles, *rides}, rides
 
 
 async def load_owned(db: AsyncIOMotorDatabase, p: Principal) -> set[str]:
-    """A driver's vehicle IDs plus the requests on their live or done offers; a resident's household IDs."""
+    """A driver's vehicle IDs, the requests on their live or done offers and their household; a resident's household."""
     return (await _load(db, p))[0]
 
 
@@ -108,7 +113,7 @@ class LiveClient:
     def _apply(self, type_: str, data: dict) -> None:
         role, uid, doc_id = self.principal.role, self.principal.user_id, data.get("id")
         mine = (role == "driver" and type_ == "vehicle.updated") or (
-            role == "resident" and type_ == "household.updated"
+            role in ("resident", "driver") and type_ == "household.updated"
         )
         if mine and doc_id:
             if data.get("ownerUserId") == uid:

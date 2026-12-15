@@ -159,14 +159,17 @@ export type Me = {
 export type Consent = { calls: boolean; texts: boolean };
 export type Mobility = "walks" | "walker" | "manual_wheelchair" | "power_wheelchair" | "bedbound";
 
-/** PUT /me/household. `phone`: +1 and 10 digits. `mobility`: one entry per person who needs it. */
+/**
+ * PUT /me/household. `phone`: +1 and 10 digits; leave it out after the first save to keep the stored number.
+ * `mobility`: one entry per person who needs it.
+ */
 export type HouseholdIn = {
   address: string;
   lon: number;
   lat: number;
   people: number;
   mobility: Mobility[];
-  phone: string;
+  phone?: string;
   consent: Consent;
   language?: "en" | "es";
 };
@@ -228,6 +231,10 @@ export const api = {
   saveHousehold: (h: HouseholdIn) => call<MyHousehold>("PUT", "/me/household", h),
   myDriverApplication: () => call<DriverApplication | null>("GET", "/me/driver-application"),
   applyToDrive: (a: DriverApplicationIn) => call<DriverApplication>("POST", "/me/driver-application", a),
+  /** Change calls/texts consent on your open application (and the car an approval gave you). */
+  changeDriverConsent: (c: Consent) => call<DriverApplication>("PUT", "/me/driver-application/consent", c),
+  /** How many applications wait for review (a count only; not audited). */
+  pendingApplicationCount: () => call<{ pending: number }>("GET", "/drivers/applications/count"),
   driverApplications: (status: "pending" | "approved" | "rejected" | "all" = "pending") =>
     call<DriverApplication[]>("GET", `/drivers/applications?status=${status}`),
   approveApplication: (id: string) =>

@@ -47,7 +47,7 @@ function InviteForm() {
       setEmail("");
     } catch (err) {
       setErrors(fieldText(err));
-      setProblem(errorText(err, "send the invite"));
+      setProblem(errorText(err, "send the invite", ["email"]));
     } finally {
       setSending(false);
     }

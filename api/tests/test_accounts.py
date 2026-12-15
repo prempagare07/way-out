@@ -277,6 +277,30 @@ async def test_household_put_rate_limited(anon_client):
     ).status_code == 429
 
 
+async def test_household_phone_is_kept_when_left_out_after_the_first_save(anon_client, db):
+    """Turning calls off must not need the phone typed again (it's never sent back to the browser)."""
+    first = household_body()
+    del first["phone"]
+    res = await anon_client.put("/me/household", json=first, headers=h("resident", "user_r"))
+    assert res.status_code == 422 and res.json()["detail"][0]["loc"] == ["body", "phone"]
+    assert await db.households.count_documents({}) == 0
+
+    assert (await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))).is_success
+    off = household_body(consent={"calls": False, "texts": False})
+    del off["phone"]
+    res = await anon_client.put("/me/household", json=off, headers=h("resident", "user_r"))
+    assert res.status_code == 200, res.text
+    stored = await db.households.find_one({"ownerUserId": "user_r"})
+    assert stored["phone"] == "+14805551234"
+    assert stored["consent"]["calls"] is False and stored["consent"]["textVersion"] == "2026-12-v1"
+    # a new number still replaces the old one, and a bad one is still refused
+    new_number = household_body(phone="+14805559999")
+    assert (await anon_client.put("/me/household", json=new_number, headers=h("resident", "user_r"))).is_success
+    assert (await db.households.find_one({"ownerUserId": "user_r"}))["phone"] == "+14805559999"
+    bad = await anon_client.put("/me/household", json=household_body(phone="+4412"), headers=h("resident", "user_r"))
+    assert bad.status_code == 422
+
+
 async def test_ops_registers_phone_household_with_verbal_consent(client, db):
     no = await client.post("/households", json=household_body(name="Rosa", consent={"calls": False, "texts": False}))
     assert no.status_code == 422
@@ -328,6 +352,60 @@ async def test_driver_application_then_approve_creates_owned_vehicle_and_sets_ro
         f"/vehicles/{vid}/position", json={"lon": -111.76, "lat": 34.87}, headers=h("driver", "user_d")
     )
     assert pos.status_code == 200
+
+
+async def test_applicant_changes_consent_and_approval_copies_it_to_the_car(anon_client, client, fake, db):
+    fake.add_user("user_d", "d@example.com")
+    await anon_client.post("/me/join", headers=h(None, "user_d"))
+    # nothing to change before applying
+    none = await anon_client.put(
+        "/me/driver-application/consent", json={"calls": False, "texts": False}, headers=h("resident", "user_d")
+    )
+    assert none.status_code == 404
+    app = (
+        await anon_client.post("/me/driver-application", json=application_body(), headers=h("resident", "user_d"))
+    ).json()
+
+    res = await anon_client.put(
+        "/me/driver-application/consent", json={"calls": True, "texts": False}, headers=h("resident", "user_d")
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["id"] == app["id"] and res.json()["consent"]["texts"] is False
+    stored = await db.driverApplications.find_one({"_id": app["id"]})
+    c = stored["consent"]
+    assert c == {**c, "calls": True, "texts": False, "source": "self", "textVersion": "2026-12-v1"} and c["at"]
+    # someone else's application is never touched
+    await anon_client.put(
+        "/me/driver-application/consent", json={"calls": False, "texts": False}, headers=h("resident", "user_x")
+    )
+    assert (await db.driverApplications.find_one({"_id": app["id"]}))["consent"]["calls"] is True
+    bad = await anon_client.put(
+        "/me/driver-application/consent", json={"calls": "no", "extra": 1}, headers=h("resident", "user_d")
+    )
+    assert bad.status_code == 422
+
+    vid = (await client.post(f"/drivers/applications/{app['id']}/approve")).json()["vehicleId"]
+    v = await db.vehicles.find_one({"_id": vid})
+    assert v["consent"]["calls"] is True and v["consent"]["texts"] is False
+    # after approval, the driver's change reaches their car too
+    res = await anon_client.put(
+        "/me/driver-application/consent", json={"calls": False, "texts": False}, headers=h("driver", "user_d")
+    )
+    assert res.status_code == 200
+    assert (await db.vehicles.find_one({"_id": vid}))["consent"]["calls"] is False
+
+
+async def test_pending_application_count_is_ops_only_and_not_audited(anon_client, client, fake, db):
+    for uid in ("user_a", "user_b", "user_c"):
+        fake.add_user(uid, f"{uid}@example.com")
+        await anon_client.post("/me/driver-application", json=application_body(), headers=h("resident", uid))
+    app = await db.driverApplications.find_one({"userId": "user_c"})
+    await client.post(f"/drivers/applications/{app['_id']}/reject")
+
+    res = await client.get("/drivers/applications/count")
+    assert res.status_code == 200 and res.json() == {"pending": 2}
+    assert await db.audit.count_documents({"kind": "driverApplications"}) == 0
+    assert (await anon_client.get("/drivers/applications/count", headers=h("resident", "user_a"))).status_code == 403
 
 
 async def test_reject_leaves_role(anon_client, client, fake, db):

@@ -55,7 +55,7 @@ async def household_fields(db, body: HouseholdIn, source: str, user_id: str) -> 
         "address": " ".join(body.address.split()),
         "location": {"type": "Point", "coordinates": [round(body.lon, 6), round(body.lat, 6)]},
         "zoneId": await zone_for(db, body.lon, body.lat),
-        "phone": body.phone,
+        **({"phone": body.phone} if body.phone is not None else {}),  # left out: keep the stored number
         "language": body.language,
         "people": body.people,
         "mobility": body.mobility,

@@ -126,10 +126,18 @@ EVENTS: dict[str, dict[str, Any]] = {
     "hazard.updated": {"id": "hz_1"},
     "something.new": {"id": "hh_1", "vehicleId": "vh_1", "householdId": "hh_1"},  # unknown: default deny
 }
-OWNS = {"driver": {"vh_1", "rq_1"}, "resident": {"hh_1"}}
+OWNS = {"driver": {"vh_1", "rq_1", "hh_1"}, "resident": {"hh_1"}}
 EVERYONE = {"zone.updated", "hazard.updated"}
 OWN_ONLY = {
-    "driver": {"vehicle.moved", "vehicle.updated", "vehicle.safety", "assignment.updated", "request.updated"},
+    # a driver also lives somewhere: their own household and its requests (/me)
+    "driver": {
+        "vehicle.moved",
+        "vehicle.updated",
+        "vehicle.safety",
+        "assignment.updated",
+        "request.updated",
+        "household.updated",
+    },
     "resident": {"household.updated", "request.updated"},
 }
 
@@ -151,8 +159,8 @@ def test_visible_matrix(role, type_, owns):
 
 
 def test_visible_does_not_cross_roles():
-    """A driver's owned IDs never unlock resident events and the reverse."""
-    assert not visible(_p("driver"), {"hh_1", "vh_1"}, "household.updated", EVENTS["household.updated"])
+    """A resident's owned IDs never unlock driver events, and a driver sees a household only when they own it."""
+    assert not visible(_p("driver"), {"vh_1", "rq_1"}, "household.updated", EVENTS["household.updated"])
     assert not visible(_p("resident"), {"hh_1", "vh_1"}, "vehicle.moved", EVENTS["vehicle.moved"])
     assert not visible(_p("resident"), {"hh_1", "vh_1"}, "assignment.updated", EVENTS["assignment.updated"])
     # a resident sees a request by its household, not by the request ID
@@ -192,6 +200,33 @@ async def test_resident_never_receives_other_household(db):
         ("household.updated", mine["_id"]),
         ("request.updated", my_rq["_id"]),
         ("zone.updated", "zone_1"),
+    ]
+
+
+async def test_driver_sees_their_own_household_and_its_requests(db):
+    """/me is live for drivers too: their own household (ownerUserId) and its requests, nobody else's."""
+    vh = await make_vehicle(db, ownerUserId="user_drv", simulated=False)
+    home = await make_household(db, ownerUserId="user_drv", simulated=False)
+    other = await make_household(db, ownerUserId="user_other", simulated=False)
+    my_rq = await make_request(db, householdId=home["_id"])
+    their_rq = await make_request(db, householdId=other["_id"])
+    p = _p("driver", "user_drv")
+    owned = await load_owned(db, p)
+    assert owned == {vh["_id"], home["_id"]}
+
+    hub, ws = LiveHub(), FakeWS()
+    hub.add(ws, p, owned)
+    for hh in (home, other):
+        await hub.broadcast("household.updated", {"id": hh["_id"], "ownerUserId": hh["ownerUserId"]})
+    for rq in (my_rq, their_rq):
+        await hub.broadcast("request.updated", {"id": rq["_id"], "householdId": rq["householdId"]})
+    await hub.broadcast("household.updated", {"id": "hh_new", "ownerUserId": "user_drv"})  # saved mid-session
+    await hub.broadcast("request.updated", {"id": "rq_new", "householdId": "hh_new"})
+    assert ws.types() == [
+        ("household.updated", home["_id"]),
+        ("request.updated", my_rq["_id"]),
+        ("household.updated", "hh_new"),
+        ("request.updated", "rq_new"),
     ]
 
 

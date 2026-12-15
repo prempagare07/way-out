@@ -1,10 +1,20 @@
 "use client";
 
 /** A resident's own household: address, who lives there, who needs help moving, phone, and call/text consent. */
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AddressSearch } from "@/components/AddressSearch";
 import { ConsentFields } from "@/components/ConsentFields";
-import { errorText, Field, fieldText, INPUT, Notice, Stepper, usPhone, useFocusFirstError } from "@/components/form";
+import {
+  errorText,
+  Field,
+  FieldError,
+  fieldText,
+  INPUT,
+  Notice,
+  Stepper,
+  usPhone,
+  useFocusFirstError,
+} from "@/components/form";
 import { api, type Consent, type Mobility, type MyHousehold } from "@/lib/api";
 
 type Need = Exclude<Mobility, "walks">;
@@ -14,6 +24,9 @@ const NEEDS: { key: Need; label: string }[] = [
   { key: "power_wheelchair", label: "Uses a power wheelchair" },
   { key: "bedbound", label: "Can't get out of bed without help" },
 ];
+
+// The fields this form marks with their own error (the rest of a 422 is said in the summary).
+const SHOWN = ["address", "lon", "lat", "people", "mobility", "phone"] as const;
 
 function countNeeds(m: Mobility[] = []): Record<Need, number> {
   const c = { walker: 0, manual_wheelchair: 0, power_wheelchair: 0, bedbound: 0 };
@@ -47,13 +60,15 @@ export function HouseholdForm({
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const mobilityErrId = useId();
   const needTotal = Object.values(needs).reduce((a, b) => a + b, 0);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!place) local.address = "Pick your address from the list.";
-    if (!phone.trim()) local.phone = "Enter the phone number Way Out should call.";
+    // After the first save the phone may stay blank: the API keeps the number it has.
+    if (!initial && !phone.trim()) local.phone = "Enter the phone number Way Out should call.";
     if (needTotal > people)
       local.mobility = `That's ${needTotal} people needing help, but ${people} in the household. Fix one of the numbers.`;
     setErrors(local);
@@ -62,12 +77,18 @@ export function HouseholdForm({
     setSaving(true);
     try {
       const mobility = NEEDS.flatMap((n) => Array<Mobility>(needs[n.key]).fill(n.key));
-      const saved = await api.saveHousehold({ ...place, people, mobility, phone: usPhone(phone), consent });
+      const saved = await api.saveHousehold({
+        ...place,
+        people,
+        mobility,
+        ...(phone.trim() ? { phone: usPhone(phone) } : {}),
+        consent,
+      });
       setPhone("");
       onSaved(saved);
     } catch (err) {
       setErrors(fieldText(err));
-      setProblem(errorText(err, "save your household"));
+      setProblem(errorText(err, "save your household", SHOWN));
     } finally {
       setSaving(false);
     }
@@ -91,7 +112,12 @@ export function HouseholdForm({
         error={errors.people}
       />
 
-      <fieldset className="space-y-4">
+      <fieldset
+        className="space-y-4"
+        aria-describedby={errors.mobility ? mobilityErrId : undefined}
+        aria-invalid={errors.mobility ? true : undefined}
+        tabIndex={errors.mobility ? -1 : undefined}
+      >
         <legend className="mb-1 text-base font-medium text-ink">Does anyone need help moving?</legend>
         <p className="text-base text-muted">
           So Way Out sends a car that fits. Leave these at 0 if everyone can walk to a car.
@@ -106,14 +132,14 @@ export function HouseholdForm({
             onChange={(v) => setNeeds((c) => ({ ...c, [n.key]: v }))}
           />
         ))}
-        {errors.mobility && <Notice tone="error">{errors.mobility}</Notice>}
+        <FieldError id={mobilityErrId} text={errors.mobility} />
       </fieldset>
 
       <Field
         label="Phone number"
         hint={
           initial
-            ? "Enter it again to save changes. To keep it private, Way Out never shows your number back."
+            ? "Leave blank to keep the number you gave us. To keep it private, Way Out never shows it back."
             : "A US number. This is the number Way Out calls about evacuations."
         }
         error={errors.phone}
@@ -127,7 +153,7 @@ export function HouseholdForm({
             placeholder="(480) 555-0100"
             aria-describedby={describedBy}
             aria-invalid={invalid}
-            aria-required
+            aria-required={!initial}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className={INPUT}

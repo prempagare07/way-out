@@ -22,6 +22,9 @@ import {
 import { AppHeader } from "@/components/ui";
 import { api, ApiError, type Consent, type DriverApplication, type Me } from "@/lib/api";
 
+// The fields this form marks with their own error (the rest of a 422 is said in the summary).
+const SHOWN = ["name", "phone", "seats", "address", "lon", "lat"] as const;
+
 function ApplyForm({ onSent }: { onSent: (a: DriverApplication) => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -56,7 +59,7 @@ function ApplyForm({ onSent }: { onSent: (a: DriverApplication) => void }) {
         if (latest) return onSent(latest);
       }
       setErrors(fieldText(err));
-      setProblem(errorText(err, "send your application"));
+      setProblem(errorText(err, "send your application", SHOWN));
     } finally {
       setSending(false);
     }
@@ -80,7 +83,7 @@ function ApplyForm({ onSent }: { onSent: (a: DriverApplication) => void }) {
       </Field>
       <Field
         label="Phone number"
-        hint="A US number. Way Out calls it with ride offers during an evacuation."
+        hint="A US number. We use it to reach you about your application."
         error={errors.phone}
       >
         {({ id, describedBy, invalid }) => (
@@ -126,7 +129,43 @@ function ApplyForm({ onSent }: { onSent: (a: DriverApplication) => void }) {
   );
 }
 
-function Sent({ app, me }: { app: DriverApplication; me: Me | null }) {
+/** Calls and texts on a sent application: each switch saves at once (no extra button), and goes back if it fails. */
+function DriverConsent({ app, onChanged }: { app: DriverApplication; onChanged: (a: DriverApplication) => void }) {
+  const [value, setValue] = useState<Consent>({ calls: !!app.consent?.calls, texts: !!app.consent?.texts });
+  const [state, setState] = useState<{ kind: "saving" | "saved" } | { kind: "error"; text: string } | null>(null);
+  async function change(next: Consent) {
+    const before = value;
+    setValue(next);
+    setState({ kind: "saving" });
+    try {
+      onChanged(await api.changeDriverConsent(next));
+      setState({ kind: "saved" });
+    } catch (err) {
+      setValue(before);
+      setState({ kind: "error", text: errorText(err, "change how Way Out can reach you") });
+    }
+  }
+  return (
+    <div className="space-y-3 border-t border-line pt-5">
+      <ConsentFields value={value} onChange={(c) => void change(c)} />
+      <div aria-live="polite">
+        {state?.kind === "saving" && <p className="text-base text-muted">Saving…</p>}
+        {state?.kind === "saved" && <Notice tone="done">Saved.</Notice>}
+        {state?.kind === "error" && <Notice tone="error">{state.text}</Notice>}
+      </div>
+    </div>
+  );
+}
+
+function Sent({
+  app,
+  me,
+  onChanged,
+}: {
+  app: DriverApplication;
+  me: Me | null;
+  onChanged: (a: DriverApplication) => void;
+}) {
   const approved = app.status === "approved";
   const href = me?.role === "driver" ? "/driver" : "/welcome?next=/driver";
   return (
@@ -166,6 +205,7 @@ function Sent({ app, me }: { app: DriverApplication; me: Me | null }) {
           </div>
         ))}
       </dl>
+      <DriverConsent app={app} onChanged={onChanged} />
       {approved ? (
         <a href={href} className="btn btn-primary btn-lg min-h-12 w-full text-base sm:w-auto">
           Open the driver page
@@ -241,7 +281,7 @@ export function DriveApplication() {
               </div>
             </>
           ) : (
-            <Sent app={app!} me={me} />
+            <Sent app={app!} me={me} onChanged={setApp} />
           )}
         </div>
       </main>

@@ -31,6 +31,12 @@ async def list_applications(
     return [out(a) for a in rows]
 
 
+@router.get("/applications/count")
+async def count_applications() -> dict:
+    """→ {pending: n}. A number only (no names or addresses), so it isn't audited; the console's link uses it."""
+    return {"pending": await get_db().driverApplications.count_documents({"status": "pending"})}
+
+
 async def _decide(db, app_id: str, to: str, by: str) -> dict:
     """pending → `to`, atomically. 404 unknown, 409 already decided."""
     unset = {"openFor": ""} if to == "rejected" else {}
@@ -94,6 +100,8 @@ async def approve(request: Request, app_id: str, wos: WorkOS = Depends(get_worko
         # one car per driver: a resumed approval finds the car an earlier attempt made and leaves it as it is
         {"ownerUserId": uid},
         {
+            # the car carries the consent the driver gave (PUT /me/driver-application/consent keeps it current)
+            "$set": {"consent": app.get("consent", {})},
             "$setOnInsert": {
                 "_id": new_id("vh"),
                 "kind": "neighbor",

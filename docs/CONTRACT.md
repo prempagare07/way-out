@@ -93,7 +93,7 @@ received ──approve──► approved ──driver accepts──► driver_ac
   "homeAddress": "..."            // approved drivers' cars: the address from their application
 }
 ```
-An approved driver application creates one real car per driver: `kind: neighbor`, `simulated: false`, `ownerUserId`, `capacity: {seats, wheelchair: 1|0, stretcher: 0}` from the application, `crew: 1`, `lift: false`, `location` = the application's address, `status: idle`.
+An approved driver application creates one real car per driver: `kind: neighbor`, `simulated: false`, `ownerUserId`, `capacity: {seats, wheelchair: 1|0, stretcher: 0}` from the application, `crew: 1`, `lift: false`, `location` = the application's address, `status: idle`, `consent` copied from the application (kept current by `PUT /me/driver-application/consent`). *Changed: added `consent`.*
 
 ### `driverApplications`
 ```jsonc
@@ -156,10 +156,10 @@ Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`
 |---|---|
 | public | `GET /health` |
 | signed_in (a valid token, even before the user has a role) | `GET /me`, `POST /me/join` |
-| `{resident, driver}` (their own data only) | `GET /me/household`, `PUT /me/household`, `POST /me/driver-application`, `GET /me/driver-application` |
+| `{resident, driver}` (their own data only) | `GET /me/household`, `PUT /me/household`, `POST /me/driver-application`, `GET /me/driver-application`, `PUT /me/driver-application/consent` |
 | `{admin}` | `POST /admin/invites`, `GET /admin/members` |
 | ANY (any of the four roles) | `GET /hazards`, `GET /hazards/fire`, `GET /zones`, `WS /live` (the WebSocket authenticates in its handler, not by header) |
-| OPS (`operator`, `admin`) | `GET /households`, `POST /households`, `GET /drivers/applications`, `POST /drivers/applications/{app_id}/approve`, `POST /drivers/applications/{app_id}/reject`, `GET /ops/control`, `POST /ops/control`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, every `/sim/*` (not in prod) |
+| OPS (`operator`, `admin`) | `GET /households`, `POST /households`, `GET /drivers/applications`, `GET /drivers/applications/count`, `POST /drivers/applications/{app_id}/approve`, `POST /drivers/applications/{app_id}/reject`, `GET /ops/control`, `POST /ops/control`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, every `/sim/*` (not in prod) |
 | `{driver}` + OPS (owner check) | `GET /vehicles/{vehicle_id}/run`, `POST /assignments/{assignment_id}/accept`, `POST /assignments/{assignment_id}/decline`, `POST /assignments/{assignment_id}/progress`, `POST /assignments/{assignment_id}/cancel` |
 | `{driver}` (owner check; ops only on simulated vehicles, not in prod) | `POST /vehicles/{vehicle_id}/presence`, `POST /vehicles/{vehicle_id}/position`, `POST /vehicles/{vehicle_id}/safety` |
 | `{driver}` + OPS | `POST /hazards/photo` |
@@ -220,11 +220,13 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | POST / GET | `/sim/control` | `{standIns?: {voice, drivers, approval, fireZones, realCalls}: bool, speedup?: 1–600}` (partial updates) → `{standIns, speedup}`. `drivers`: simulated vehicles accept after 6 s and drive their runs; `speedup`: they drive and board N× faster |
 | GET | `/me` | → `{userId, email, role, household: bool, driverApplication: pending\|approved\|rejected\|null, vehicleIds: string[]}`. `role` is the token's (null before joining); `email` is null if WorkOS can't be reached; `vehicleIds` is a driver's own real vehicles (`ownerUserId`), `[]` for every other role |
 | POST | `/me/join` | → `{role, organizationId}`. Idempotent: makes the caller a member of the Way Out organization (`resident`), promotes a **verified** email in `ADMIN_EMAILS` (case-insensitive) to `admin`, never demotes. The new role is in the token after the next session refresh |
-| GET / PUT | `/me/household` | `{address, lon, lat, people: 1–30, mobility: [record.mobility values], phone: +1 and 10 digits, consent: {calls, texts}, language?: en\|es}` → the caller's household (GET: or `null`). The server stamps `consent.at`, `consent.textVersion`, `consent.source: self`, `simulated: false`, `ownerUserId` and `zoneId` (the **non-simulated** zone outline holding the point, else null: a simulated fire never moves a real home's zone) |
+| GET / PUT | `/me/household` | `{address, lon, lat, people: 1–30, mobility: [record.mobility values], phone: +1 and 10 digits, consent: {calls, texts}, language?: en\|es}` → the caller's household (GET: or `null`). `phone` may be left out once the household exists (the stored number is kept); the first save without it is `422` on `phone`. The server stamps `consent.at`, `consent.textVersion`, `consent.source: self`, `simulated: false`, `ownerUserId` and `zoneId` (the **non-simulated** zone outline holding the point, else null: a simulated fire never moves a real home's zone) |
 | POST | `/households` | **Ops.** Same body plus `name`; `consent.calls` must be true (verbal consent, `consent.source: operator`, `recordedBy`) → household |
 | POST / GET | `/me/driver-application` | `{name, phone, seats: 1–8, wheelchair: bool, address, lon, lat, consent: {calls, texts}}` → application (`pending`); `409` while one is pending or approved. GET → the latest, or `null` |
+| PUT | `/me/driver-application/consent` | `{calls, texts}` → the caller's open (pending or approved) application with its consent changed and stamped (`at`, `textVersion`, `source: self`); also written to the car an approval gave them. `404` without an open application *(added)* |
+| GET | `/drivers/applications/count` | → `{pending: n}`. A count only: not audited *(added)* |
 | GET | `/drivers/applications` | `?status=pending\|approved\|rejected\|all` (default pending) → `[application]`, oldest first. Audited |
-| POST | `/drivers/applications/{id}/approve` | → `{application, vehicleId}`: WorkOS role `driver` (never demotes ops), their own real vehicle (`ownerUserId`). Approving again after a failure part-way (approved, no `vehicleId`) finishes it; `409` once it has its car, or if it was rejected |
+| POST | `/drivers/applications/{id}/approve` | → `{application, vehicleId}`: WorkOS role `driver` (never demotes ops), their own real vehicle (`ownerUserId`, with the application's `consent`). Approving again after a failure part-way (approved, no `vehicleId`) finishes it; `409` once it has its car, or if it was rejected |
 | POST | `/drivers/applications/{id}/reject` | → application (`rejected`). Role unchanged; they may apply again |
 | POST | `/admin/invites` | `{email, role: operator\|admin}` → `{id, email, role, state, expiresAt}`. WorkOS emails the invitation |
 | GET | `/admin/members` | → `[{userId, email, firstName, lastName, role, status}]` |
@@ -258,7 +260,7 @@ Server pushes `{type, data, at}`. Source: MongoDB change streams. Documents are 
 |---|---|
 | `admin`, `operator` | everything |
 | everyone signed in with a role | `zone.updated`, `hazard.updated` |
-| `driver` | `vehicle.moved`, `vehicle.updated`, `vehicle.safety` for vehicles whose `ownerUserId` is theirs; `assignment.updated` for assignments on those vehicles; `request.updated` for requests with an `offered`, `accepted` or `completed` assignment on those vehicles (dropped again when it is `declined`, `expired`, `replaced` or `revoked`) |
+| `driver` | `vehicle.moved`, `vehicle.updated`, `vehicle.safety` for vehicles whose `ownerUserId` is theirs; `assignment.updated` for assignments on those vehicles; `request.updated` for requests with an `offered`, `accepted` or `completed` assignment on those vehicles (dropped again when it is `declined`, `expired`, `replaced` or `revoked`); and, like a resident, `household.updated` for their own households (`ownerUserId`) and `request.updated` whose `householdId` is one of them. *Changed: drivers' own households added (/me).* |
 | `resident` | `household.updated` for households whose `ownerUserId` is theirs; `request.updated` whose `householdId` is one of them |
 | nobody but ops | `call.turn`, `plan.updated` |
 

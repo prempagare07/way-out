@@ -67,6 +67,7 @@ ACCESS: dict[tuple[str, str], Rule] = {
     ("PUT", "/me/household"): RESIDENT_OR_DRIVER,
     ("POST", "/me/driver-application"): RESIDENT_OR_DRIVER,
     ("GET", "/me/driver-application"): RESIDENT_OR_DRIVER,
+    ("PUT", "/me/driver-application/consent"): RESIDENT_OR_DRIVER,
     # admins
     ("POST", "/admin/invites"): ADMIN,
     ("GET", "/admin/members"): ADMIN,
@@ -74,6 +75,7 @@ ACCESS: dict[tuple[str, str], Rule] = {
     ("GET", "/households"): OPS,
     ("POST", "/households"): OPS,
     ("GET", "/drivers/applications"): OPS,
+    ("GET", "/drivers/applications/count"): OPS,
     ("POST", "/drivers/applications/{app_id}/approve"): OPS,
     ("POST", "/drivers/applications/{app_id}/reject"): OPS,
     ("GET", "/ops/control"): OPS,

@@ -55,6 +55,13 @@ class HouseholdIn(BaseModel):
     language: Literal["en", "es"] = "en"
 
 
+class MyHouseholdIn(HouseholdIn):
+    """PUT /me/household: `phone` may be left out once the household exists (the stored number is kept), so
+    turning calls off never needs the number typed again. The first save needs it."""
+
+    phone: UsPhone | None = None
+
+
 class OperatorHouseholdIn(HouseholdIn):
     name: str = Field(min_length=1, max_length=80)
 
