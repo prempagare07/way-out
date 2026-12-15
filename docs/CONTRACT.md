@@ -37,7 +37,18 @@ DB name = `wayout_${ENV}` (`dev`, `staging`, `prod`). All geometry is GeoJSON. I
   "fireArrivalAt": "ISO",         // hazard service
   "deadlineAt": "ISO",            // fireArrivalAt - 10 min
   "doorPriority": 0.0,
-  "updatedAt": "ISO"
+  "updatedAt": "ISO",
+  // real households registered through accounts (PUT /me/household, POST /households):
+  "ownerUserId": "user_...",      // the WorkOS user it belongs to (resident sign-up); one household per user (unique)
+  "name": "Rosa",                 // POST /households only (an operator registered it by phone)
+  "people": 2,                    // self-reported
+  "mobility": ["walks", "manual_wheelchair"],   // self-reported, one entry per person who needs it (record.mobility values)
+  "consent": {                    // a real household is dialed only when consent.calls is true; simulated homes are exempt
+    "calls": true, "texts": false,
+    "at": "ISO", "textVersion": "2026-12-v1",   // the consent wording they agreed to
+    "source": "self|operator",    // operator = verbal consent taken on the phone (calls must be true)
+    "recordedBy": "user_..."      // operator only
+  }
 }
 ```
 
@@ -78,7 +89,25 @@ received ──approve──► approved ──driver accepts──► driver_ac
   "safety": { "state": "ok|check|man_down|sos", "at": "ISO", "location": {...} },
   "simulated": true, "lastSeenAt": "ISO",
   "phoneSeenAt": "ISO",           // driver app open on a phone; stand-in drivers skip it
-  "ownerUserId": "user_..."       // optional: the WorkOS user who drives it (the driver owner check, §2 Access)
+  "ownerUserId": "user_...",      // optional: the WorkOS user who drives it (the driver owner check, §2 Access)
+  "homeAddress": "..."            // approved drivers' cars: the address from their application
+}
+```
+An approved driver application creates one real car per driver: `kind: neighbor`, `simulated: false`, `ownerUserId`, `capacity: {seats, wheelchair: 1|0, stretcher: 0}` from the application, `crew: 1`, `lift: false`, `location` = the application's address, `status: idle`.
+
+### `driverApplications`
+```jsonc
+{
+  "_id": "da_...", "userId": "user_...",
+  "name": "Ana Lopez", "phone": "+1...",      // phone private: never sent on the wire
+  "seats": 4,                                  // 1–8
+  "wheelchair": true,                          // room for one wheelchair
+  "address": "...", "location": { "type": "Point", "coordinates": [...] },
+  "consent": { "calls": true, "texts": true, "at": "ISO", "textVersion": "2026-12-v1", "source": "self" },
+  "status": "pending|approved|rejected",
+  "openFor": "user_...",                       // set while pending or approved (unique): one open application per user
+  "decidedBy": "user_...", "decidedAt": "ISO", "vehicleId": "vh_...",   // after approve/reject
+  "createdAt": "ISO"
 }
 ```
 
@@ -113,7 +142,7 @@ One more doc, `_id: "fire_run"` (`kind: fire_run`, no geometry): the current fir
 `{ _id, name, county, status: ready|set|go|clear, polygon, source: webhook|manual|fire, sourceUrl, updatedAt }`. `source: fire`: the simulated fire moved it (api/hazard/zones.py: zones start READY; SET when the fire first touches the zone's outline, GO when it reaches the zone's first home; forward only, never touches CLEAR; simulated zones only). `source: webhook`: set by `POST /zones/{id}/status`. *Changed:* was `tinyfish`, which older docs may still carry; the drill and TinyFish watcher fields and `tinyfishUsage` are gone.
 
 ### Also
-`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `audit` (who saw or was refused what: userId, role, kind, count, ids (first 100), truncated?, at; see §2 Access), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones).
+`shelters` (location, capacity), `roadClosures` (LineString, source, at), `auditLog` (kind, message, refs, at), `audit` (who saw or was refused what: userId, role, kind, count, ids (first 100), truncated?, at; see §2 Access), `plans` (version, solver, solveMs, objective, changedOffers; also proposals, unservable, unreachableCommitted, requested), `simControl` (one doc `_id: "sim"`, `standIns: {voice, drivers, approval, fireZones, realCalls}`; `fireZones` and `realCalls` default to on; `realCalls: false` = the dialer and callbacks never ring real phones; written by `/sim/control` and, in every environment, `POST /ops/control`).
 
 ---
 
@@ -126,8 +155,11 @@ Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`
 | Rule | Routes |
 |---|---|
 | public | `GET /health` |
+| signed_in (a valid token, even before the user has a role) | `GET /me`, `POST /me/join` |
+| `{resident, driver}` (their own data only) | `GET /me/household`, `PUT /me/household`, `POST /me/driver-application`, `GET /me/driver-application` |
+| `{admin}` | `POST /admin/invites`, `GET /admin/members` |
 | ANY (any of the four roles) | `GET /hazards`, `GET /hazards/fire`, `GET /zones`, `WS /live` (the WebSocket authenticates in its handler, not by header) |
-| OPS (`operator`, `admin`) | `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, every `/sim/*` (not in prod) |
+| OPS (`operator`, `admin`) | `GET /households`, `POST /households`, `GET /drivers/applications`, `POST /drivers/applications/{app_id}/approve`, `POST /drivers/applications/{app_id}/reject`, `GET /ops/control`, `POST /ops/control`, `GET /calls`, `GET /calls/{call_id}`, `POST /calls/dial`, `POST /plans/solve`, `GET /plans/latest`, `GET /requests/open`, `POST /requests/{request_id}/escalate`, `POST /requests/{request_id}/close`, `POST /roads/closures`, `GET /vehicles`, `POST /assignments/{assignment_id}/approve`, every `/sim/*` (not in prod) |
 | `{driver}` + OPS (owner check) | `GET /vehicles/{vehicle_id}/run`, `POST /assignments/{assignment_id}/accept`, `POST /assignments/{assignment_id}/decline`, `POST /assignments/{assignment_id}/progress`, `POST /assignments/{assignment_id}/cancel` |
 | `{driver}` (owner check; ops only on simulated vehicles, not in prod) | `POST /vehicles/{vehicle_id}/presence`, `POST /vehicles/{vehicle_id}/position`, `POST /vehicles/{vehicle_id}/safety` |
 | `{driver}` + OPS | `POST /hazards/photo` |
@@ -135,12 +167,12 @@ Auth: every route is checked against one table (`ACCESS` in `api/core/access.py`
 | internal_or_ops | `POST /zones/{zone_id}/status` |
 
 - **Owner check:** a driver may act only on the vehicle whose `ownerUserId` is their user ID (an offer counts as its vehicle's). Anything else is `403`, written to `audit` as `kind: "denied"`.
-- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `GET /requests/open`, `GET /vehicles` (vehicle IDs) and, for ops only, `GET /vehicles/{vehicle_id}/run` (kind `run`) write one `audit` doc per call, `{userId, role, kind, ids, at}`, with `count` and the first 100 household IDs shown (`truncated: true` when cut; never the data).
-- Rule `signed_in` (a valid token, even without a role yet) exists for the account routes that come next.
+- **Audited views:** `GET /households`, `GET /calls`, `GET /calls/{call_id}`, `GET /requests/open`, `GET /vehicles` (vehicle IDs), `GET /drivers/applications` (kind `driverApplications`, application IDs) and, for ops only, `GET /vehicles/{vehicle_id}/run` (kind `run`) write one `audit` doc per call, `{userId, role, kind, ids, at}`, with `count` and the first 100 household IDs shown (`truncated: true` when cut; never the data).
+- **Rate limits** (per user, in memory; `429` with `Retry-After`): `POST /me/join` 10/min, `PUT /me/household` 20/h, `POST /me/driver-application` 5/h.
 
 ### Endpoints
 
-The simulator (`/sim/*`) is served only when `ENV` is not `prod`; in prod every `/sim` path is a 404. The web app reads `env` from `/health` and hides the sim controls in prod. In prod the API also ignores stored `standIns.voice`, `drivers` and `approval`. Stored `realCalls` and `fireZones` still apply (default on), and prod has no route to change them.
+The simulator (`/sim/*`) is served only when `ENV` is not `prod`; in prod every `/sim` path is a 404. The web app reads `env` from `/health` and hides the sim controls in prod. In prod the API also ignores stored `standIns.voice`, `drivers` and `approval`. Stored `realCalls` and `fireZones` still apply (default on); operators change them with `/ops/control`.
 
 Phone numbers are private: no response or `/live` event includes `phone`, `standInPhone` or `phoneKey` (`PRIVATE_FIELDS`, dropped by `out()` in `api/core/util.py`, which every route uses). Only the token-gated `/persona` views return them.
 
@@ -186,6 +218,17 @@ Phone numbers are private: no response or `/live` event includes `phone`, `stand
 | GET | `/sim/scenario` | → `{name, title, bounds: [[w,s],[e,n]]}` the loaded world and the box the console frames *(added: North Scottsdale)* |
 | GET | `/sim/evacuation` | → the whole night as timelines (minutes from the warning): `{t0, callMin, endMin, fire[{t, ring}], vehicles[{id, name, kind, seats, path[[lon,lat,min]], loads[[min,seats]], riders}], riders[[lon,lat,pickup,drop,vehicle,fire]], selfEvac[[lon,lat,leave,[lon,lat,min…],fire]], stayed[], unreached[], summary}`. Planned with the live planner; writes nothing; simulated *(added: Play evacuation)* |
 | POST / GET | `/sim/control` | `{standIns?: {voice, drivers, approval, fireZones, realCalls}: bool, speedup?: 1–600}` (partial updates) → `{standIns, speedup}`. `drivers`: simulated vehicles accept after 6 s and drive their runs; `speedup`: they drive and board N× faster |
+| GET | `/me` | → `{userId, email, role, household: bool, driverApplication: pending\|approved\|rejected\|null}`. `role` is the token's (null before joining); `email` is null if WorkOS can't be reached |
+| POST | `/me/join` | → `{role, organizationId}`. Idempotent: makes the caller a member of the Way Out organization (`resident`), promotes a **verified** email in `ADMIN_EMAILS` (case-insensitive) to `admin`, never demotes. The new role is in the token after the next session refresh |
+| GET / PUT | `/me/household` | `{address, lon, lat, people: 1–30, mobility: [record.mobility values], phone: +1 and 10 digits, consent: {calls, texts}, language?: en\|es}` → the caller's household (GET: or `null`). The server stamps `consent.at`, `consent.textVersion`, `consent.source: self`, `simulated: false`, `ownerUserId` and `zoneId` (the zone outline holding the point, else null) |
+| POST | `/households` | **Ops.** Same body plus `name`; `consent.calls` must be true (verbal consent, `consent.source: operator`, `recordedBy`) → household |
+| POST / GET | `/me/driver-application` | `{name, phone, seats: 1–8, wheelchair: bool, address, lon, lat, consent: {calls, texts}}` → application (`pending`); `409` while one is pending or approved. GET → the latest, or `null` |
+| GET | `/drivers/applications` | `?status=pending\|approved\|rejected\|all` (default pending) → `[application]`, oldest first. Audited |
+| POST | `/drivers/applications/{id}/approve` | → `{application, vehicleId}`: WorkOS role `driver` (never demotes ops), their own real vehicle (`ownerUserId`). `409` if already decided |
+| POST | `/drivers/applications/{id}/reject` | → application (`rejected`). Role unchanged; they may apply again |
+| POST | `/admin/invites` | `{email, role: operator\|admin}` → `{id, email, role, state, expiresAt}`. WorkOS emails the invitation |
+| GET | `/admin/members` | → `[{userId, email, firstName, lastName, role, status}]` |
+| GET / POST | `/ops/control` | `{realCalls?, fireZones?}: bool` (partial) → `{realCalls, fireZones}`. Same `simControl.standIns` keys as `/sim/control`; served in prod |
 | GET | `/health` | → `{ok, env, version, gitSha}`. `gitSha` = `GIT_SHA`, else Render's `RENDER_GIT_COMMIT`, else `local` |
 
 ### Phone agent (`/voice/<VOICE_KEY>`, only when `VOICE_MOUNT=true`)

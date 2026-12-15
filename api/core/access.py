@@ -59,8 +59,25 @@ ACCESS: dict[tuple[str, str], Rule] = {
     ("GET", "/hazards/fire"): ANY,
     ("GET", "/zones"): ANY,
     ("WS", "/live"): ANY,  # header auth can't work for a browser WebSocket: the handler authenticates
+    # any signed-in user, even before they have a role (joining the organization)
+    ("GET", "/me"): "signed_in",
+    ("POST", "/me/join"): "signed_in",
+    # residents and drivers: their own household and driver application
+    ("GET", "/me/household"): RESIDENT_OR_DRIVER,
+    ("PUT", "/me/household"): RESIDENT_OR_DRIVER,
+    ("POST", "/me/driver-application"): RESIDENT_OR_DRIVER,
+    ("GET", "/me/driver-application"): RESIDENT_OR_DRIVER,
+    # admins
+    ("POST", "/admin/invites"): ADMIN,
+    ("GET", "/admin/members"): ADMIN,
     # operators and admins
     ("GET", "/households"): OPS,
+    ("POST", "/households"): OPS,
+    ("GET", "/drivers/applications"): OPS,
+    ("POST", "/drivers/applications/{app_id}/approve"): OPS,
+    ("POST", "/drivers/applications/{app_id}/reject"): OPS,
+    ("GET", "/ops/control"): OPS,
+    ("POST", "/ops/control"): OPS,
     ("GET", "/calls"): OPS,
     ("GET", "/calls/{call_id}"): OPS,
     ("POST", "/calls/dial"): OPS,

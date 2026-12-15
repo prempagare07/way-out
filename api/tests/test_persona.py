@@ -20,7 +20,7 @@ async def _real_home(db, **kw):
 # ── drive test vs real phones ────────────────────────────────────────────────
 async def test_drive_test_never_dials_real_phones(client, db, cartesia):
     await client.post("/sim/drive-test", params={"homes": 30})
-    real = await _real_home(db, reach="not_called")
+    real = await _real_home(db, reach="not_called", consent={"calls": True})  # only realCalls off keeps it out
     await db.zones.update_many({}, {"$set": {"status": "set"}})
     assert (await client.get("/sim/control")).json()["standIns"]["realCalls"] is False
     due = await dialer.due(db, utcnow())

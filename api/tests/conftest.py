@@ -37,6 +37,16 @@ def _test_jwks(monkeypatch):
     monkeypatch.setattr(identity, "_signing_key", lambda token: TEST_PUBLIC_KEY)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Rate limits are in memory; each test starts with none used."""
+    from api.core import ratelimit
+
+    ratelimit.reset()
+    yield
+    ratelimit.reset()
+
+
 @pytest.fixture
 def token_for():
     from api.tests.factories import token_for as _token_for

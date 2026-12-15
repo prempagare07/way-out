@@ -16,12 +16,16 @@ from api.core import db as dbmod
 from api.core.access import enforce_access
 from api.core.config import VERSION, get_settings
 from api.routes import (
+    admin,
     agent,
     assignments,
     calls,
+    drivers,
     hazards,
     health,
     households,
+    me,
+    ops,
     persona,
     plans,
     ride_requests,
@@ -52,6 +56,11 @@ ROUTERS = [
     vehicles,
     roads,
     hazards,
+    # accounts
+    me,
+    drivers,
+    admin,
+    ops,
 ]
 # The simulator can replace the whole world, so prod never serves it.
 DEV_ROUTERS = [sim]

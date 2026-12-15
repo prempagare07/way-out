@@ -48,6 +48,9 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         # census waves (fire-first) and the fire map's "homes reached" count, at city scale
         ("households", [("reach", ASCENDING), ("fireArrivalAt", ASCENDING)], {}),
         ("households", [("fireArrivalAt", ASCENDING)], {}),
+        ("households", [("ownerUserId", ASCENDING)], {"unique": True, "sparse": True}),  # one per resident
+        ("driverApplications", [("openFor", ASCENDING)], {"unique": True, "sparse": True}),  # one open per user
+        ("driverApplications", [("status", ASCENDING), ("createdAt", ASCENDING)], {}),
         ("requests", [("status", ASCENDING), ("deadlineAt", ASCENDING)], {}),
         ("requests", [("householdId", ASCENDING)], {}),
         ("vehicles", [("location", GEOSPHERE)], {}),
