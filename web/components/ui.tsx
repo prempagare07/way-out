@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AccountMenu } from "@/components/AccountMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLive } from "@/lib/live";
 
@@ -24,7 +25,7 @@ export function Wordmark({ href = "/" }: { href?: string }) {
   return (
     <Link href={href} className="flex items-center gap-2 rounded-full pr-1" aria-label="Way Out home">
       <Mark />
-      <span className="text-[1.15rem] font-semibold tracking-[-0.03em] text-ink">
+      <span className="whitespace-nowrap text-[1.15rem] font-semibold tracking-[-0.03em] text-ink">
         Way Out<span className="text-accent">.</span>
       </span>
     </Link>
@@ -76,7 +77,8 @@ export function LiveChip() {
         {connected && <span className="absolute inset-0 animate-ping-slow rounded-full bg-out" />}
         <span className={`relative h-1.5 w-1.5 rounded-full ${connected ? "bg-out" : "bg-unknown"}`} />
       </span>
-      {connected ? "Live data" : "Reconnecting"}
+      {/* Dot only on phones, so the header fits with the account button. */}
+      <span className="max-sm:sr-only">{connected ? "Live data" : "Reconnecting"}</span>
     </span>
   );
 }
@@ -101,6 +103,7 @@ export function AppHeader({ floating = false, right }: { floating?: boolean; rig
             {right}
             <LiveChip />
             <ThemeToggle />
+            <AccountMenu />
           </div>
         </>
       ) : (
@@ -111,6 +114,7 @@ export function AppHeader({ floating = false, right }: { floating?: boolean; rig
             {right}
             <LiveChip />
             <ThemeToggle />
+            <AccountMenu />
           </div>
           <NavPill className="col-span-3 md:hidden" />
         </div>

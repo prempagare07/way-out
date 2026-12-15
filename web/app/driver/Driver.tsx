@@ -10,13 +10,16 @@
  * While this page is open the vehicle belongs to the phone; stand-in drivers leave it alone.
  */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useAuth } from "@workos-inc/authkit-nextjs/components";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SimBadge } from "@/components/Shell";
+import { AccountMenu } from "@/components/AccountMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Arrow, LiveChip, Ring, Wordmark } from "@/components/ui";
-import { api, type DriverRun, type RunStop, type Seats } from "@/lib/api";
+import { api, ApiError, type DriverRun, type RunStop, type Seats } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { isRole, landingFor } from "@/lib/roles";
 
 export type Need = { seats?: number; wheelchair?: number; stretcher?: number; crew?: number; lift?: boolean };
 type Gps = { lon: number; lat: number; heading?: number; speedMps?: number };
@@ -231,7 +234,10 @@ function DriverTopBar({ live = true }: { live?: boolean }) {
         <HomeButton />
         <Wordmark href="/driver" />
       </div>
-      <div className="flex items-center gap-2">{live ? <LiveChip /> : <ThemeToggle />}</div>
+      <div className="flex items-center gap-2">
+        {live ? <LiveChip /> : <ThemeToggle />}
+        <AccountMenu large />
+      </div>
     </div>
   );
 }
@@ -379,6 +385,7 @@ function SosButton({ vehicleId, gps }: { vehicleId: string; gps: Gps | null }) {
 function DriverScreen({ vehicleId }: { vehicleId: string }) {
   const connect = useLive((s) => s.connect);
   const connected = useLive((s) => s.connected);
+  const ready = useLive((s) => s.ready);
   const assignments = useLive((s) => s.assignments);
   const requests = useLive((s) => s.requests);
 
@@ -395,20 +402,24 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
 
   useEffect(() => connect(), [connect]);
 
+  const router = useRouter();
+  const { role } = useAuth();
   const refresh = useCallback(async () => {
     try {
       setData(await api.run(vehicleId));
       setError(null);
     } catch (e) {
+      // 403: this car isn't yours any more (handed over). Go back to your own start screen.
+      if (e instanceof ApiError && e.status === 403) return router.replace(isRole(role) ? landingFor(role) : "/welcome");
       setError((e as Error).message);
     }
-  }, [vehicleId]);
+  }, [vehicleId, role, router]);
 
-  // Refetch on any live change (debounced); poll only while the socket is down.
+  // Refetch on every live change (debounced), after every (re)connect; poll only while the socket is down.
   useEffect(() => {
     const t = setTimeout(refresh, 250);
     return () => clearTimeout(t);
-  }, [refresh, assignments, requests]);
+  }, [refresh, assignments, requests, ready]);
   useEffect(() => {
     if (connected) return;
     const t = setInterval(refresh, 5000);

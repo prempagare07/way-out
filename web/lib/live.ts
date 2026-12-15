@@ -1,10 +1,14 @@
 /**
  * One WebSocket to /live (CONTRACT §3) → Zustand store keyed by collection.
  * Components render from the store, so map, lists and counters move together.
- * On reconnect we re-fetch current state over REST so nothing is missed.
+ *
+ * Sign-in: the first frame is {"type":"auth","token"}; the server answers {"type":"ready","role"} and only then
+ * sends events. After every `ready` we re-fetch current state over REST (`ready` in the store ticks, so pages
+ * reload theirs too), so nothing is missed. About a minute before the token expires we send a fresh auth frame
+ * on the same socket. Close 4401 (bad or expired token): reconnect after 1 s with a refreshed token.
  */
 import { create } from "zustand";
-import { API_URL, api } from "./api";
+import { API_URL, api, getToken, refreshToken } from "./api";
 
 type Doc = { id: string } & Record<string, unknown>;
 type ById = Record<string, Doc>;
@@ -13,6 +17,8 @@ type LiveEvent = { type: string; data: Doc & Record<string, unknown>; at: string
 
 type LiveState = {
   connected: boolean;
+  /** Counts `ready` frames. Pages reload their own REST state when it changes. */
+  ready: number;
   households: ById;
   requests: ById;
   assignments: ById;
@@ -35,6 +41,10 @@ let socket: WebSocket | null = null;
 let refs = 0;
 let retry = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let renewTimer: ReturnType<typeof setTimeout> | null = null;
+let freshToken = false; // the last close was 4401: refresh the token before signing in again
+const UNAUTHORIZED = 4401;
+const RENEW_BEFORE_MS = 60_000;
 // Events wait here for up to FLUSH_MS, then land in the store together (one render, not one per event).
 const FLUSH_MS = 120;
 let queue: LiveEvent[] = [];
@@ -48,6 +58,7 @@ function flush() {
 
 export const useLive = create<LiveState>((set, get) => ({
   connected: false,
+  ready: 0,
   households: {},
   requests: {},
   assignments: {},
@@ -156,29 +167,71 @@ export const useLive = create<LiveState>((set, get) => ({
   },
 }));
 
+/** Seconds-since-epoch `exp` of a JWT, or null. Only to schedule the renewal; the server checks the token. */
+function expiresAt(token: string): number | null {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const exp = (JSON.parse(atob(part)) as { exp?: number }).exp;
+    return typeof exp === "number" ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function sendAuth(ws: WebSocket, token: string) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type: "auth", token }));
+  // Renew on this socket a minute before expiry (the server closes 4401 at expiry otherwise).
+  if (renewTimer) clearTimeout(renewTimer);
+  const exp = expiresAt(token);
+  if (exp === null) return;
+  renewTimer = setTimeout(
+    () => {
+      renewTimer = null;
+      void refreshToken().then((t) => t && socket === ws && sendAuth(ws, t));
+    },
+    Math.max(5_000, exp - Date.now() - RENEW_BEFORE_MS),
+  );
+}
+
 function open() {
   const url = API_URL.replace(/^http/, "ws") + "/live";
   const ws = new WebSocket(url);
   socket = ws;
-  ws.onopen = () => {
-    retry = 0;
-    useLive.setState({ connected: true });
-    void useLive.getState().resync();
+  ws.onopen = async () => {
+    const token = await (freshToken ? refreshToken() : getToken()).catch(() => undefined);
+    freshToken = false;
+    if (socket !== ws) return;
+    if (!token) return ws.close(); // signed out: back off and try again
+    sendAuth(ws, token);
   };
   ws.onmessage = (m) => {
+    let e: LiveEvent;
     try {
-      queue.push(JSON.parse(m.data) as LiveEvent);
-      if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
+      e = JSON.parse(m.data) as LiveEvent;
     } catch {
-      /* ignore malformed */
+      return; /* ignore malformed */
     }
+    if (e.type === "ready") {
+      retry = 0;
+      useLive.setState((s) => ({ connected: true, ready: s.ready + 1 }));
+      void useLive.getState().resync();
+      return;
+    }
+    queue.push(e);
+    if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
   };
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    if (socket !== ws) return;
     useLive.setState({ connected: false });
     socket = null;
+    if (renewTimer) clearTimeout(renewTimer);
+    renewTimer = null;
     if (refs > 0) {
-      const delay = Math.min(30_000, 500 * 2 ** retry++);
-      timer = setTimeout(open, delay);
+      // 4401: sign in again with a refreshed token after 1 s (longer if it keeps failing).
+      if (ev.code === UNAUTHORIZED) freshToken = true;
+      const backoff = Math.min(30_000, 500 * 2 ** retry++);
+      timer = setTimeout(open, ev.code === UNAUTHORIZED ? Math.max(1_000, backoff) : backoff);
     }
   };
   ws.onerror = () => ws.close();
@@ -187,6 +240,10 @@ function open() {
 function close() {
   if (timer) clearTimeout(timer);
   timer = null;
-  socket?.close();
+  if (renewTimer) clearTimeout(renewTimer);
+  renewTimer = null;
+  const ws = socket;
   socket = null;
+  ws?.close();
+  useLive.setState({ connected: false });
 }

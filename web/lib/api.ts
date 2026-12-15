@@ -17,13 +17,59 @@ export class ApiError extends Error {
   }
 }
 
+type TokenFn = () => Promise<string | undefined>;
+let getTokenFn: TokenFn | null = null;
+let refreshTokenFn: TokenFn | null = null;
+let tokenReady: () => void = () => {};
+// Resolves when ApiAuth has set the source, or after 10 s (send without a token; the API answers 401).
+const tokenSourceSet = new Promise<void>((resolve) => {
+  tokenReady = resolve;
+  if (typeof window !== "undefined") setTimeout(resolve, 10_000);
+});
+
+/**
+ * Where API calls get the WorkOS access token (components/ApiAuth.tsx sets it once the session is known).
+ * `refresh` forces a new token; it's used once after a 401. Calls made before this wait for it.
+ */
+export function setTokenSource(get: TokenFn, refresh?: TokenFn) {
+  getTokenFn = get;
+  refreshTokenFn = refresh ?? get;
+  tokenReady();
+}
+
+/** The current access token (undefined when signed out). */
+export async function getToken(): Promise<string | undefined> {
+  await tokenSourceSet;
+  return getTokenFn?.();
+}
+
+/** A freshly refreshed access token (undefined when signed out or the refresh failed). */
+export async function refreshToken(): Promise<string | undefined> {
+  await tokenSourceSet;
+  return refreshTokenFn?.().catch(() => undefined);
+}
+
+const PUBLIC_PATHS = new Set(["/health"]);
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
+  const send = (token: string | undefined) =>
+    fetch(`${API_URL}${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+    });
+  const isPublic = PUBLIC_PATHS.has(path);
+  const token = isPublic ? undefined : await getToken().catch(() => undefined);
+  let res = await send(token);
+  // An expired or revoked token: refresh once and try once more.
+  if (res.status === 401 && !isPublic) {
+    const fresh = await refreshToken();
+    if (fresh) res = await send(fresh);
+  }
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
     throw new ApiError(res.status, detail?.detail ?? res.statusText);
