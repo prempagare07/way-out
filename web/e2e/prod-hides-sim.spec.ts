@@ -29,7 +29,7 @@ async function mockApi(page: Page, env: "prod" | "dev") {
   return simCalls;
 }
 
-// The console checks need a session: they move to roles.spec.ts (signed in as an operator).
+// The console checks need a session: they are in roles.spec.ts (signed in as an operator).
 
 test("prod: the landing page never calls /sim", async ({ page }) => {
   const errors: string[] = [];

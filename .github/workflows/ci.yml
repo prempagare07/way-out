@@ -56,3 +56,78 @@ jobs:
           NEXT_PUBLIC_API_URL: https://api-dev.example.invalid
       - name: browser checks (Playwright, API mocked)
         run: pnpm exec playwright install --with-deps chromium && pnpm test:e2e
+
+  # Real sign-in per role against WorkOS staging (web/e2e/roles.setup.ts, roles.spec.ts, screens.spec.ts).
+  # Pushes to main and same-repo PRs only: a fork's PR never sees the secrets. Without the secrets (not set up
+  # yet) every step after the check is skipped and the job passes. Names: docs/MIGRATION.md §3.
+  roles:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [web]
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+    env:
+      ENV: dev
+      MONGODB_URI: mongodb://localhost:27017/?directConnection=true
+      WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING }}
+      WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING }}
+      WORKOS_ORGANIZATION_ID: ${{ secrets.WORKOS_ORGANIZATION_ID_STAGING }}
+      NEXT_PUBLIC_WORKOS_REDIRECT_URI: http://localhost:3000/callback
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+      E2E_OPERATOR_EMAIL: ${{ secrets.E2E_OPERATOR_EMAIL }}
+      E2E_DRIVER_EMAIL: ${{ secrets.E2E_DRIVER_EMAIL }}
+      E2E_RESIDENT_EMAIL: ${{ secrets.E2E_RESIDENT_EMAIL }}
+      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+    steps:
+      - name: staging secrets set?
+        id: secrets
+        run: |
+          missing=""
+          for v in WORKOS_API_KEY WORKOS_CLIENT_ID WORKOS_ORGANIZATION_ID E2E_ADMIN_EMAIL E2E_OPERATOR_EMAIL E2E_DRIVER_EMAIL E2E_RESIDENT_EMAIL E2E_PASSWORD; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::roles job skipped: GitHub secrets not set for$missing (see docs/MIGRATION.md §3)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: start the API on :8000
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          uv sync --frozen --project api
+          nohup uv run --project api uvicorn api.main:app --port 8000 > api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8000/health && exit 0; sleep 1; done
+          tail -50 api.log; exit 1
+      - name: sign in per role (Playwright, WorkOS staging)
+        if: steps.secrets.outputs.ok == 'true'
+        working-directory: web
+        run: |
+          # A fresh session-sealing password per run (32+ characters); never stored.
+          export WORKOS_COOKIE_PASSWORD="$(openssl rand -base64 32)"
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e:roles
+      - name: API log on failure
+        if: failure() && steps.secrets.outputs.ok == 'true'
+        run: tail -100 api.log
