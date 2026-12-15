@@ -122,6 +122,7 @@ jobs:
           cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: start the API on :8000
         if: steps.secrets.outputs.ok == 'true'
+        # No ADMIN_EMAILS: the test users' roles are set in WorkOS Staging, and /me/join never demotes.
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY_STAGING }}
           WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID_STAGING }}

@@ -111,22 +111,22 @@ Then:
 
 ### 5. WorkOS (sign-in and roles, free)
 
-WorkOS gives every account two environments, **Staging** and **Production**. Staging is for your laptop and CI; Production is for the real app. Do these steps in **each** environment (switch at the top left of the dashboard); only the URLs differ.
+WorkOS gives every account two environments, **Staging** and **Production**. Staging is for your laptop and CI; Production is for the real app. Do these steps in **each** environment; only the URLs differ. Setup guide for this stack: [AuthKit with Next.js](https://workos.com/docs/authkit/nextjs).
 
-1. Sign up at workos.com. No card is needed. Stay off the paid add-ons (custom domain, SSO connections).
-2. **Authentication:** turn on **Email + Password** and **Magic Auth** (email codes, easier for older residents).
-3. **Roles** (environment roles): create exactly four, by slug: `admin`, `operator`, `driver`, `resident`. Set **`resident` as the default role**. The API checks these slugs; no permissions are needed.
-4. **Organizations → Create:** name it **"Way Out"**. Copy its ID (`org_…`) into `WORKOS_ORGANIZATION_ID`. Everyone who signs in is added to it by the API (`POST /me/join`) and starts as `resident`.
-5. **Redirects:**
+1. Sign up at workos.com. Stay off the paid add-ons (custom domain, SSO connections).
+2. **Sign-in methods:** enable email + password (the browser checks sign in with a password) and Magic Auth email codes (easier for older residents).
+3. **Roles:** create exactly four, by slug: `admin`, `operator`, `driver`, `resident`, and make **`resident` the default role** (the one every new organization member gets). The API checks these slugs; no permissions are needed. See [Roles and Permissions](https://workos.com/docs/authkit/roles-and-permissions).
+4. **Organization:** create one named **"Way Out"** ([Users and organizations](https://workos.com/docs/authkit/users-organizations)). Copy its ID (`org_…`) into `WORKOS_ORGANIZATION_ID`. Everyone who signs in is added to it by the API (`POST /me/join`) and starts as `resident`.
+5. **Redirects** ([Configure a redirect URI, Initiate login URI](https://workos.com/docs/authkit/nextjs); [Sign-out URIs](https://workos.com/docs/authkit/sessions)):
 
    | Setting | Staging | Production |
    |---|---|---|
    | Redirect URI (`NEXT_PUBLIC_WORKOS_REDIRECT_URI`) | `http://localhost:3000/callback` | `https://<web-url>/callback` |
-   | Sign-in endpoint (initiate login URI) | `http://localhost:3000/login` | `https://<web-url>/login` |
-   | Sign-out redirect | `http://localhost:3000/` | `https://<web-url>/` |
+   | Initiate login URI | `http://localhost:3000/login` | `https://<web-url>/login` |
+   | Sign-out URI (the default) | `http://localhost:3000/` | `https://<web-url>/` |
 
    Port 3000 only: the signed-in browser checks run there (`pnpm test:e2e:roles`). `<web-url>` is the Vercel production URL (or `app.<domain>`). Vercel preview URLs aren't registered, so sign-in works on production and locally only.
-6. **API Keys:** copy the **API key** (`sk_…`, shown once) into `WORKOS_API_KEY` and the **Client ID** (`client_…`) into `WORKOS_CLIENT_ID`. Both go to the API (Render) and the web app (Vercel); see §3.
+6. **Secrets:** the environment's **API key** (`sk_…`) goes in `WORKOS_API_KEY` and its **Client ID** (`client_…`) in `WORKOS_CLIENT_ID` ("Set secrets" in [AuthKit with Next.js](https://workos.com/docs/authkit/nextjs)). Both go to the API (Render) and the web app (Vercel); see §3.
 7. Generate `WORKOS_COOKIE_PASSWORD` for the web app: `openssl rand -base64 32` (one per environment, never shared between them).
 8. **Admins:** put your own email in `ADMIN_EMAILS` on Render. When that email (verified) signs in, the API makes it `admin`. Admins invite operators from `/admin`; drivers apply from `/me/drive` and an operator approves them.
 9. **Staging only, test users for the browser checks:** create four users with one shared password, add each to the Staging "Way Out" organization with one role each (`admin`, `operator`, `driver`, `resident`), and mark their emails verified. Use addresses you control (for example `you+wo-admin@…`), never real residents. Their emails and the password go in `web/.env.local` and the GitHub secrets (§3).
