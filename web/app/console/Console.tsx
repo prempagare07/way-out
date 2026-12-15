@@ -7,6 +7,7 @@
  * Everything live comes from /live through lib/live.ts; static layers come from GET /hazards.
  */
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapLegend } from "@/components/MapLegend";
 import { SimBadge } from "@/components/Shell";
@@ -14,7 +15,7 @@ import { FireReplay } from "./FireReplay";
 import { EvacuationPlayer } from "./Evacuation";
 import type { FireView } from "@/lib/api";
 import { AnimatedNumber, AppHeader, CloseButton } from "@/components/ui";
-import { api, DEFAULT_SCENARIO, SCENARIOS, type Scenario, type StandIns } from "@/lib/api";
+import { api, DEFAULT_SCENARIO, SCENARIOS, type OpsControl, type Scenario, type StandIns } from "@/lib/api";
 import { useSimAllowed } from "@/lib/env";
 import { useLive } from "@/lib/live";
 import { useTheme } from "@/lib/theme";
@@ -148,6 +149,45 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
+/**
+ * An ops switch that matters in prod (real phone calls, fire moves zones): its state in words, and a dashed
+ * outline while it's off, so "off" never depends on color.
+ */
+function OpsToggle({
+  checked,
+  onChange,
+  label,
+  title,
+  disabled,
+}: {
+  checked: boolean | undefined;
+  onChange: (v: boolean) => void;
+  label: string;
+  title: string;
+  disabled?: boolean;
+}) {
+  const off = checked === false;
+  return (
+    <label
+      title={title}
+      className={`flex min-h-8 cursor-pointer select-none items-center gap-2 whitespace-nowrap rounded-full border px-2.5 text-xs ${
+        off ? "border-dashed border-ink/50 text-ink" : "border-transparent text-muted"
+      } ${checked === undefined || disabled ? "pointer-events-none opacity-50" : ""}`}
+    >
+      <input
+        type="checkbox"
+        className="peer sr-only"
+        checked={!!checked}
+        disabled={checked === undefined || disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="relative h-4 w-7 rounded-full bg-line transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/40 after:absolute after:top-0.5 after:left-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-3" />
+      {label}
+      <span className={`font-semibold ${off ? "text-ink" : "text-muted"}`}>{checked === undefined ? "…" : checked ? "on" : "off"}</span>
+    </label>
+  );
+}
+
 function PanelTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <h2 className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
@@ -181,6 +221,10 @@ export function Console() {
   const [note, setNote] = useState<string | null>(null);
   const [alert, setAlert] = useState<{ id: string; text: string } | null>(null);
   const [standIns, setStandIns] = useState<StandIns | null>(null);
+  // The prod off switch (/ops/control): real phone calls, and whether the simulated fire moves zones.
+  const [ops, setOps] = useState<OpsControl | null>(null);
+  const [pendingApps, setPendingApps] = useState<number | null>(null);
+  const ready = useLive((s) => s.ready);
   const [statics, setStatics] = useState<Statics>({ hazards: [], closures: [], shelters: [], zones: [] });
   const [drawing, setDrawing] = useState<LonLat[] | null>(null);
   const [panels, setPanels] = useState(true);
@@ -237,6 +281,17 @@ export function Console() {
     const t = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(t);
   }, []);
+  const loadOps = useCallback(() => {
+    api.opsControl().then(setOps, () => undefined);
+  }, []);
+  // On open and on each /live sign-in (`ready`): the switches, and how many driver applications wait.
+  useEffect(() => {
+    loadOps();
+    api.driverApplications("pending").then(
+      (r) => setPendingApps(r.length),
+      () => undefined,
+    );
+  }, [loadOps, ready]);
   useEffect(() => {
     if (!sim) return;
     api
@@ -407,7 +462,20 @@ export function Console() {
       />
 
       <div className="absolute inset-x-3 top-3 z-20">
-        <AppHeader floating />
+        <AppHeader
+          floating
+          right={
+            <Link
+              href="/console/drivers"
+              className="btn min-h-9 max-md:hidden"
+              title="Driver applications waiting for review"
+            >
+              {/* The console's floating header has no room for it on phones; /console/drivers works there. */}
+              <span className="max-lg:hidden">Driver applications{pendingApps === null ? "" : ` (${pendingApps})`}</span>
+              <span className="lg:hidden">Drivers{pendingApps === null ? "" : ` (${pendingApps})`}</span>
+            </Link>
+          }
+        />
       </div>
 
       {/* KPI strip: the census at a glance, between the two panels. */}
@@ -871,6 +939,7 @@ export function Console() {
                     async () => {
                       const r = await api.driveTestStop();
                       setStandIns(r.standIns);
+                      loadOps(); // stopping turns real phone calls off
                       return r;
                     },
                     () => "Drive test stopped. Real phone calls are off.",
@@ -892,6 +961,7 @@ export function Console() {
                       const r = await api.driveTest(10);
                       await resync();
                       setStandIns((await api.simControl()).standIns);
+                      loadOps();
                       return r;
                     },
                     (r) => {
@@ -919,15 +989,23 @@ export function Console() {
                 run("Stand-in drivers", async () => setStandIns((await api.simControl({ drivers: v })).standIns))
               }
             />
-            <Toggle
-              label="real phone calls"
-              checked={standIns?.realCalls ?? true}
-              onChange={(v) =>
-                run("Real phone calls", async () => setStandIns((await api.simControl({ realCalls: v })).standIns))
-              }
-            />
           </>
         )}
+        <span className="h-5 w-px bg-line" />
+        <OpsToggle
+          label="Real phone calls"
+          title="Off: Way Out never rings a real phone (dialer and callbacks). Stand-in calls still run."
+          checked={ops?.realCalls}
+          disabled={!!busy}
+          onChange={(v) => run("Real phone calls", async () => setOps(await api.opsControl({ realCalls: v })))}
+        />
+        <OpsToggle
+          label="Fire sets zones"
+          title="On: the simulated fire moves zones to SET and GO (and starts the dialer at SET)."
+          checked={ops?.fireZones}
+          disabled={!!busy}
+          onChange={(v) => run("Fire sets zones", async () => setOps(await api.opsControl({ fireZones: v })))}
+        />
         <span className="h-5 w-px bg-line" />
         <button className="btn min-h-8" onClick={() => setPanels((v) => !v)}>
           {panels ? "Hide lists" : "Show lists"}
@@ -946,12 +1024,6 @@ export function Console() {
           runKey={fireRunKey}
           onFire={onFire}
           zoneNames={Object.fromEntries(statics.zones.map((z) => [z.id, String(z.name ?? z.id)]))}
-          fireZones={standIns?.fireZones ?? true}
-          onFireZones={
-            sim
-              ? (v) => run("Fire sets zones", async () => setStandIns((await api.simControl({ fireZones: v })).standIns))
-              : undefined
-          }
           className="pointer-events-auto w-full max-w-[40rem]"
         />
         )}
