@@ -58,6 +58,12 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         ("vehicles", [("location", GEOSPHERE)], {}),
         # /live sign-in: a driver's own cars
         ("vehicles", [("ownerUserId", ASCENDING)], {"partialFilterExpression": {"ownerUserId": {"$exists": True}}}),
+        # one real car per driver (approval upserts it; two approvals at once can't make two)
+        (
+            "vehicles",
+            [("ownerUserId", ASCENDING), ("simulated", ASCENDING)],
+            {"unique": True, "partialFilterExpression": {"ownerUserId": {"$exists": True}, "simulated": False}},
+        ),
         ("assignments", [("requestId", ASCENDING), ("status", ASCENDING)], {}),
         ("assignments", [("status", ASCENDING), ("expiresAt", ASCENDING)], {}),
         ("assignments", [("vehicleId", ASCENDING), ("status", ASCENDING)], {}),

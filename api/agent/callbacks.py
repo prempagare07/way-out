@@ -23,6 +23,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 
 from api import audit
+from api import callbacks as cbq
 from api.agent import dialer, standin
 from api.core.config import get_settings
 from api.core.util import aware, new_id, utcnow
@@ -142,6 +143,9 @@ async def handle(db: AsyncIOMotorDatabase, cb: dict[str, Any], pacer: dialer.Pac
             return "played"
         return await _defer(db, cb, DEFER_S, now)  # the in-call agent announces it at the next sentence
 
+    # A call already in progress (above) may be told; ringing them needs consent (turned off after queueing).
+    if not cbq.consents_to_calls(hh):  # turned calls off after this was queued
+        return await _skip(db, cb, "no consent to automated calls", now)
     sim = bool(hh.get("simulated"))
     if not sim and not await dialer.real_calls_on(db):
         return await _skip(db, cb, "real phone calls are off", now)

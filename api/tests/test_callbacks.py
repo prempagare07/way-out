@@ -134,8 +134,27 @@ async def test_status_change_is_told_inside_a_live_call(client, db):
     assert cb["state"] == "played" and cb["via"] == "in_call"
 
 
+async def test_no_callback_is_queued_for_a_real_home_without_call_consent(db, cartesia):
+    """They turned automated calls off (or never turned them on): the status change rings nobody."""
+    house, req, a = await accepted_ride(db, simulated=False, consent={"calls": False, "texts": False})
+    assert await db.callbacks.count_documents({"requestId": req["_id"]}) == 0
+    assert await db.auditLog.count_documents({"kind": "callback_not_queued"}) == 1
+    assert (await run_worker(db)) == {}
+
+
+async def test_a_queued_callback_is_skipped_once_call_consent_is_withdrawn(db, cartesia):
+    """Queued while they said yes, then they turned calls off: the worker skips it rather than ring."""
+    house, req, a = await accepted_ride(db, simulated=False, consent={"calls": True})
+    assert await db.callbacks.count_documents({"requestId": req["_id"], "state": "queued"}) == 1
+    await db.households.update_one({"_id": house["_id"]}, {"$set": {"consent.calls": False}})
+    assert (await run_worker(db)) == {"skipped": 1}
+    cb = await db.callbacks.find_one({"requestId": req["_id"]})
+    assert cb["state"] == "skipped" and cb["reason"] == "no consent to automated calls"
+    assert await db.calls.count_documents({}) == 0
+
+
 async def test_real_phone_callback_waits_for_cartesia_then_plays(db, monkeypatch):
-    house, req, a = await accepted_ride(db, simulated=False)
+    house, req, a = await accepted_ride(db, simulated=False, consent={"calls": True})
     assert (await run_worker(db)) == {"deferred": 1}  # no phone line configured yet
 
     s = get_settings()
@@ -161,7 +180,7 @@ async def test_real_phone_callback_waits_for_cartesia_then_plays(db, monkeypatch
 
 
 async def test_real_phone_callback_nobody_picks_up(db, cartesia):
-    house, req, a = await accepted_ride(db, simulated=False)
+    house, req, a = await accepted_ride(db, simulated=False, consent={"calls": True})
     now = utcnow()
     await run_worker(db, now)
     late = now + timedelta(seconds=dialer.RING_TIMEOUT_S + dialer.ANSWER_GRACE_S + 1)

@@ -129,6 +129,7 @@ function Row({
 export function Applications() {
   const [apps, setApps] = useState<DriverApplication[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false); // more than the API's 500 waiting
   // What happened to each application on this screen; decided ones stay listed with their outcome.
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const outcomesRef = useRef(outcomes); // read by load() without making it change on every decision
@@ -136,7 +137,8 @@ export function Applications() {
   const load = useCallback(async () => {
     setProblem(null);
     try {
-      const pending = await api.driverApplications("pending");
+      const { applications: pending, truncated: cut } = await api.driverApplications("pending");
+      setTruncated(cut);
       // Keep rows decided here (they've left the pending list) so their outcome stays on screen.
       setApps((prev) => {
         const ids = new Set(pending.map((a) => a.id));
@@ -176,6 +178,11 @@ export function Applications() {
                 ? "Nothing waiting for review."
                 : `${waiting} waiting for review, oldest first. Approving gives the person the driver role and adds their car to the map.`}
           </p>
+          {truncated && (
+            <p className="mt-1 text-sm text-muted">
+              Showing the oldest 500 waiting.
+            </p>
+          )}
           <div className="mt-6">
             {problem ? (
               <Notice tone="error">

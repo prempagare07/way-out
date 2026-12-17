@@ -2,9 +2,11 @@
 ops switch, and consent-gated calls. WorkOS is replaced by FakeWorkOS (in-memory users, memberships and
 invitations); the real client never runs in tests."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from api.agent import dialer
 from api.core import ratelimit, workos
@@ -205,14 +207,13 @@ async def test_me_lists_a_drivers_own_real_vehicles_only(anon_client, fake, db):
     fake.add_user("user_v", "val@example.com")
     await db.vehicles.insert_many(
         [
-            {"_id": "veh_b", "ownerUserId": "user_v", "simulated": False, "driverName": "Val"},
             {"_id": "veh_a", "ownerUserId": "user_v", "simulated": False, "driverName": "Val"},
             {"_id": "veh_sim", "ownerUserId": "user_v", "simulated": True, "driverName": "Val"},
             {"_id": "veh_other", "ownerUserId": "user_w", "simulated": False, "driverName": "Wes"},
         ]
     )
     me = (await anon_client.get("/me", headers=h("driver", "user_v"))).json()
-    assert me["vehicleIds"] == ["veh_a", "veh_b"]
+    assert me["vehicleIds"] == ["veh_a"]  # one real car per driver (unique index); not the stand-in, not Wes's
     # Only drivers drive: the same user with another role (before the token refreshes) gets none
     assert (await anon_client.get("/me", headers=h("resident", "user_v"))).json()["vehicleIds"] == []
     assert (await anon_client.get("/me", headers=h("operator", "user_v"))).json()["vehicleIds"] == []
@@ -357,6 +358,8 @@ async def test_driver_application_then_approve_creates_owned_vehicle_and_sets_ro
     assert again.status_code == 409
 
     listed = (await client.get("/drivers/applications")).json()
+    assert listed["truncated"] is False
+    listed = listed["applications"]
     assert [a["id"] for a in listed] == [app["id"]] and listed[0]["address"]
     view = await db.audit.find_one({"kind": "driverApplications"})
     assert view["ids"] == [app["id"]] and view["role"] == "operator"
@@ -452,6 +455,111 @@ async def test_operators_and_admins_cant_be_approved_as_drivers(anon_client, cli
         assert fake.role_of(uid) == role
         assert await db.vehicles.count_documents({"ownerUserId": uid}) == 0
         assert (await db.driverApplications.find_one({"_id": res.json()["id"]}))["status"] == "pending"
+
+
+async def _applied(anon_client, fake, uid: str = "user_d") -> str:
+    fake.add_user(uid, f"{uid}@example.com")
+    await anon_client.post("/me/join", headers=h(None, uid))
+    res = await anon_client.post("/me/driver-application", json=application_body(), headers=h("resident", uid))
+    assert res.status_code == 200, res.text
+    return res.json()["id"]
+
+
+async def test_two_concurrent_approves_make_one_car(anon_client, client, fake, db, monkeypatch):
+    """Two operators press Approve at once: one approves (one car), the other is told someone else is on it."""
+    app_id = await _applied(anon_client, fake)
+    real_set_role = fake.set_role
+
+    async def slow_set_role(membership_id: str, role: str) -> dict:
+        await asyncio.sleep(0.2)  # both requests are past their claim before either makes the car
+        return await real_set_role(membership_id, role)
+
+    monkeypatch.setattr(fake, "set_role", slow_set_role)
+    url = f"/drivers/applications/{app_id}/approve"
+    r1, r2 = await asyncio.gather(client.post(url), client.post(url))
+    assert sorted([r1.status_code, r2.status_code]) == [200, 409], (r1.text, r2.text)
+    loser = r1 if r1.status_code == 409 else r2
+    assert loser.json()["detail"] == "Someone else is approving this application"
+    assert await db.vehicles.count_documents({"ownerUserId": "user_d"}) == 1
+    stored = await db.driverApplications.find_one({"_id": app_id})
+    assert stored["status"] == "approved" and stored["vehicleId"] and "approving" not in stored
+    assert fake.role_of("user_d") == "driver"
+
+
+async def test_a_stale_approval_lease_can_be_taken_over(anon_client, client, fake, db):
+    """An approval that died part-way (approved, no car, lease older than 2 minutes) is finished by the next."""
+    app_id = await _applied(anon_client, fake)
+    old = utcnow() - timedelta(minutes=3)
+    await db.driverApplications.update_one(
+        {"_id": app_id},
+        {
+            "$set": {
+                "status": "approved",
+                "decidedBy": "user_x",
+                "decidedAt": old,
+                "approving": "lease_x",
+                "approvingAt": old,
+            }
+        },
+    )
+    r = await client.post(f"/drivers/applications/{app_id}/approve")
+    assert r.status_code == 200, r.text
+    assert "approving" not in await db.driverApplications.find_one({"_id": app_id})
+    # a fresh lease is someone else at work: 409, nothing changes
+    app2 = await _applied(anon_client, fake, "user_e")
+    now = utcnow()
+    await db.driverApplications.update_one(
+        {"_id": app2},
+        {
+            "$set": {
+                "status": "approved",
+                "decidedBy": "user_x",
+                "decidedAt": now,
+                "approving": "lease_y",
+                "approvingAt": now,
+            }
+        },
+    )
+    r = await client.post(f"/drivers/applications/{app2}/approve")
+    assert r.status_code == 409 and r.json()["detail"] == "Someone else is approving this application"
+    assert await db.vehicles.count_documents({"ownerUserId": "user_e"}) == 0
+
+
+async def test_a_driver_owns_at_most_one_real_car(db):
+    await db.vehicles.insert_one({"_id": "veh_1", "ownerUserId": "user_v", "simulated": False})
+    await db.vehicles.insert_one(
+        {"_id": "veh_sim", "ownerUserId": "user_v", "simulated": True}
+    )  # stand-ins don't count
+    with pytest.raises(DuplicateKeyError):
+        await db.vehicles.insert_one({"_id": "veh_2", "ownerUserId": "user_v", "simulated": False})
+
+
+async def test_all_applications_newest_first_and_says_when_cut(client, db):
+    now = utcnow()
+    await db.driverApplications.insert_many(
+        [
+            {"_id": f"da_{i:03}", "userId": f"u{i}", "status": "rejected", "createdAt": now + timedelta(seconds=i)}
+            for i in range(501)
+        ]
+    )
+    res = (await client.get("/drivers/applications?status=all")).json()
+    assert res["truncated"] is True and len(res["applications"]) == 500
+    assert res["applications"][0]["id"] == "da_500" and res["applications"][-1]["id"] == "da_001"
+    pending = (await client.get("/drivers/applications")).json()
+    assert pending == {"applications": [], "truncated": False}
+
+
+async def test_saving_without_language_keeps_the_stored_one(anon_client, db):
+    """The web form doesn't send `language`: a resident who chose Spanish on a call keeps it."""
+    assert (await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))).is_success
+    assert (await db.households.find_one({"ownerUserId": "user_r"}))["language"] == "en"  # the default, once
+    await db.households.update_one({"ownerUserId": "user_r"}, {"$set": {"language": "es"}})
+    assert (
+        await anon_client.put("/me/household", json=household_body(people=3), headers=h("resident", "user_r"))
+    ).is_success
+    assert (await db.households.find_one({"ownerUserId": "user_r"}))["language"] == "es"
+    res = await anon_client.put("/me/household", json=household_body(language="en"), headers=h("resident", "user_r"))
+    assert res.json()["language"] == "en"  # sent: changed
 
 
 async def test_reject_leaves_role(anon_client, client, fake, db):

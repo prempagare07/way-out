@@ -203,13 +203,44 @@ async def test_ops_view_of_a_run_is_audited_but_not_the_drivers_own(db, client, 
     assert await db.audit.count_documents({"userId": "user_driver"}) == 0
 
 
-async def test_ops_view_of_vehicle_positions_is_audited(db, client):
-    a, b = await make_vehicle(db), await make_vehicle(db)
-    assert (await client.get("/vehicles")).status_code == 200
-    views = [d async for d in db.audit.find({"kind": "vehicles"})]
-    assert (
-        len(views) == 1 and views[0]["role"] == "operator" and sorted(views[0]["ids"]) == sorted([a["_id"], b["_id"]])
-    )
+async def test_vehicle_positions_are_not_audited(db, client):
+    """GET /vehicles shows cars, not residents: Fleet polls it, so it writes no audit (code review ruling)."""
+    await make_vehicle(db), await make_vehicle(db)
+    for _ in range(3):
+        assert (await client.get("/vehicles")).status_code == 200
+    assert await db.audit.count_documents({}) == 0
+
+
+async def test_run_views_are_coalesced_to_one_doc_per_vehicle_per_10_minutes(db, client, monkeypatch):
+    """Fleet polls a run every few seconds: one audit doc per (operator, vehicle) per 10-minute window, holding
+    every household shown in it."""
+    from datetime import UTC, datetime, timedelta
+
+    from api.core import audit as core_audit
+
+    clock = [datetime(2026, 12, 17, 10, 0, 30, tzinfo=UTC)]
+    monkeypatch.setattr(core_audit, "utcnow", lambda: clock[0])
+    v, w = await make_vehicle(db), await make_vehicle(db)
+    r1, r2 = await make_request(db, status="offered"), await make_request(db, status="offered")
+    await make_assignment(db, r1["_id"], v["_id"], status="offered")
+    await make_assignment(db, r2["_id"], w["_id"], status="offered")
+
+    for _ in range(3):
+        assert (await client.get(f"/vehicles/{v['_id']}/run")).status_code == 200
+    assert await db.audit.count_documents({"kind": "run"}) == 1
+    r3 = await make_request(db, status="offered")  # a new pickup shows up in the same window
+    await make_assignment(db, r3["_id"], v["_id"], status="offered")
+    clock[0] += timedelta(minutes=5)
+    assert (await client.get(f"/vehicles/{v['_id']}/run")).status_code == 200
+    docs = [d async for d in db.audit.find({"kind": "run"})]
+    assert len(docs) == 1 and sorted(docs[0]["ids"]) == sorted([r1["householdId"], r3["householdId"]])
+    assert docs[0]["vehicleId"] == v["_id"] and docs[0]["userId"] == "user_test" and docs[0]["count"] == 2
+
+    assert (await client.get(f"/vehicles/{w['_id']}/run")).status_code == 200  # another car: its own doc
+    assert await db.audit.count_documents({"kind": "run"}) == 2
+    clock[0] += timedelta(minutes=6)  # the next window
+    assert (await client.get(f"/vehicles/{v['_id']}/run")).status_code == 200
+    assert await db.audit.count_documents({"kind": "run", "vehicleId": v["_id"]}) == 2
 
 
 async def test_big_views_store_a_count_and_the_first_100_ids(db, client):

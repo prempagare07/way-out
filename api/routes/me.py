@@ -121,7 +121,7 @@ async def put_household(request: Request, body: MyHouseholdIn) -> dict:
     # Without a phone, only an existing household is updated (never upserted), so none is made without one.
     doc = await db.households.find_one_and_update(
         {"ownerUserId": p.user_id},
-        {"$set": fields, "$setOnInsert": {"_id": new_id("hh"), **new_household(), "createdAt": utcnow()}},
+        {"$set": fields, "$setOnInsert": {"_id": new_id("hh"), **new_household(fields), "createdAt": utcnow()}},
         upsert=body.phone is not None,
         return_document=ReturnDocument.AFTER,
     )

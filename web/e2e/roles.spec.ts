@@ -237,7 +237,7 @@ test.describe("operator console (mocked API)", () => {
     let decidedElsewhere = false;
     const calls = await mockApi(page, "prod", {
       // Pending until our approve finds it already decided; gone from the pending list after that.
-      "GET /drivers/applications": () => ({ json: decidedElsewhere ? [] : [app] }),
+      "GET /drivers/applications": () => ({ json: { applications: decidedElsewhere ? [] : [app], truncated: false } }),
       "POST /drivers/applications/da_1/approve": () => {
         decidedElsewhere = true;
         return { status: 409, json: { detail: "already decided" } };

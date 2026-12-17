@@ -28,7 +28,9 @@ async def test_drive_test_never_dials_real_phones(client, db, cartesia):
 
 
 async def test_callbacks_to_real_phones_are_skipped_while_real_calls_are_off(db, cartesia):
-    real = await _real_home(db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1})
+    real = await _real_home(
+        db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1}, consent={"calls": True}
+    )  # they said yes: only realCalls off / stopping the drive test keeps the call from going out
     req = await upsert_for_household(db, real["_id"])
     await db.requests.update_one({"_id": req["_id"]}, {"$set": {"status": "driver_accepted"}})  # a driver said yes
     await db.assignments.insert_one(
@@ -43,7 +45,9 @@ async def test_callbacks_to_real_phones_are_skipped_while_real_calls_are_off(db,
 
 async def test_stop_drive_test_turns_everything_off_and_drops_queued_calls(client, db):
     await client.post("/sim/drive-test", params={"homes": 30})
-    real = await _real_home(db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1})
+    real = await _real_home(
+        db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1}, consent={"calls": True}
+    )  # they said yes: only realCalls off / stopping the drive test keeps the call from going out
     req = await upsert_for_household(db, real["_id"])
     await cbq.enqueue(db, req["_id"], "as_1", "driver_accepted")
     r = (await client.post("/sim/drive-test/stop")).json()
@@ -104,7 +108,9 @@ async def test_moving_a_number_never_releases_a_residents_own_household(client, 
 
 
 async def test_persona_remove_takes_the_person_off_and_stops_calls(client, db):
-    real = await _real_home(db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1})
+    real = await _real_home(
+        db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1}, consent={"calls": True}
+    )  # they said yes: only realCalls off / stopping the drive test keeps the call from going out
     req = await upsert_for_household(db, real["_id"])
     await db.assignments.insert_one(
         {

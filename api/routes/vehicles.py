@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from api import audit
 from api.core.access import OPS, owns_vehicle, principal
-from api.core.audit import audit_view
+from api.core.audit import audit_polled_view
 from api.core.db import get_db
 from api.core.util import utcnow
 from api.routes._util import out
@@ -27,7 +27,7 @@ MAX_GPS_OFF_ROAD_M = 25_000  # farther than this from the scenario's roads = not
 async def list_vehicles(request: Request) -> list[dict]:
     db = get_db()
     vehicles = [v async for v in db.vehicles.find({})]
-    await audit_view(db, principal(request), "vehicles", [v["_id"] for v in vehicles])  # drivers' positions
+    # Not audited: cars and drivers' positions, no resident data, and Fleet polls it (code review ruling).
     return [out(v) for v in vehicles]
 
 
@@ -69,7 +69,7 @@ async def run(request: Request, vehicle_id: str) -> dict:
     ]
     if p.role in OPS:  # residents' addresses and locations; a driver seeing their own pickups is not audited
         homes = list(dict.fromkeys(h for x in offers + stops if (h := x["household"]["id"])))
-        await audit_view(db, p, "run", homes)
+        await audit_polled_view(db, p, "run", vehicle_id, homes)  # Fleet polls: one doc per car per 10 min
     shelters = [out(s) async for s in db.shelters.find({})]
     return {
         "vehicle": out(v),

@@ -218,7 +218,7 @@ for (const w of WIDTHS) {
           createdAt: new Date().toISOString(),
         };
         const calls = await mockApi(page, {
-          "GET /drivers/applications": [app],
+          "GET /drivers/applications": { applications: [app], truncated: false },
           "POST /drivers/applications/da_1/approve": { application: { ...app, status: "approved" }, vehicleId: "vh_1" },
         });
         await page.goto("/console/drivers");

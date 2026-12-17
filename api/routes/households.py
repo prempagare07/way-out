@@ -56,7 +56,7 @@ async def household_fields(db, body: HouseholdIn, source: str, user_id: str) -> 
         "location": {"type": "Point", "coordinates": [round(body.lon, 6), round(body.lat, 6)]},
         "zoneId": await zone_for(db, body.lon, body.lat),
         **({"phone": body.phone} if body.phone is not None else {}),  # left out: keep the stored number
-        "language": body.language,
+        **({"language": body.language} if body.language is not None else {}),  # left out: keep the stored one
         "people": body.people,
         "mobility": body.mobility,
         "consent": consent,
@@ -65,9 +65,11 @@ async def household_fields(db, body: HouseholdIn, source: str, user_id: str) -> 
     }
 
 
-def new_household() -> dict[str, Any]:
-    """What a new real household starts with (the agent and the dialer fill the rest in)."""
-    return {"record": {}, "corrections": [], "reach": "not_called", "role": "unknown"}
+def new_household(fields: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What a new real household starts with (the agent and the dialer fill the rest in), minus anything
+    `fields` (the household_fields being saved) already sets, so the two can go in one upsert."""
+    base = {"record": {}, "corrections": [], "reach": "not_called", "role": "unknown", "language": "en"}
+    return {k: v for k, v in base.items() if k not in (fields or {})}
 
 
 @router.post("/households")

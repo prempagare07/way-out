@@ -33,6 +33,21 @@ def callback_key(request_id: str, assignment_id: str, status: str, seq: int | No
     return f"{key}:{seq}" if status == "en_route" and seq is not None else key
 
 
+def consents_to_calls(hh: dict[str, Any]) -> bool:
+    """Simulated homes are stand-ins; a real household is called only with `consent.calls: true`."""
+    return bool(hh.get("simulated")) or (hh.get("consent") or {}).get("calls") is True
+
+
+async def may_call(db: AsyncIOMotorDatabase, request_id: str) -> bool:
+    """False only for a real household that hasn't consented. Unknown request or household: the worker
+    decides (it skips them as stale or gone)."""
+    req = await db.requests.find_one({"_id": request_id}, {"householdId": 1})
+    if req is None:
+        return True
+    hh = await db.households.find_one({"_id": req.get("householdId")}, {"simulated": 1, "consent": 1})
+    return hh is None or consents_to_calls(hh)
+
+
 async def enqueue(
     db: AsyncIOMotorDatabase,
     request_id: str,
@@ -53,6 +68,9 @@ async def enqueue(
         raise ValueError("en_route callbacks need seq (the announcement number)")
 
     key = callback_key(request_id, assignment_id, status, seq)
+    if not await may_call(db, request_id):
+        await audit.log(db, "callback_not_queued", "no consent to automated calls", requestId=request_id, key=key)
+        return None
     doc = {
         "_id": new_id("cb"),
         "requestId": request_id,

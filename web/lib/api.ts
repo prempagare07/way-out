@@ -238,7 +238,7 @@ export const api = {
   /** How many applications wait for review (a count only; not audited). */
   pendingApplicationCount: () => call<{ pending: number }>("GET", "/drivers/applications/count"),
   driverApplications: (status: "pending" | "approved" | "rejected" | "all" = "pending") =>
-    call<DriverApplication[]>("GET", `/drivers/applications?status=${status}`),
+    call<{ applications: DriverApplication[]; truncated: boolean }>("GET", `/drivers/applications?status=${status}`),
   approveApplication: (id: string) =>
     call<{ application: DriverApplication; vehicleId: string }>(
       "POST",

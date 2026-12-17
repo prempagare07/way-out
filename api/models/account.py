@@ -52,7 +52,8 @@ class HouseholdIn(BaseModel):
     mobility: list[Mobility] = Field(default_factory=list, max_length=30)
     phone: UsPhone
     consent: Consent
-    language: Literal["en", "es"] = "en"
+    # Left out: a new household starts in English; an existing one keeps what it has (a call may have set es).
+    language: Literal["en", "es"] | None = None
 
 
 class MyHouseholdIn(HouseholdIn):
