@@ -123,6 +123,22 @@ test.describe("operator console (mocked API)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the account menu is a disclosure: Escape closes it and puts focus back on its button", async ({ page }) => {
+    await mockApi(page, "prod");
+    await page.goto("/console");
+    const button = page.getByRole("button", { name: /^Account: / });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    const signOut = page.getByRole("button", { name: "Sign out" });
+    await expect(signOut).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await signOut.focus(); // never clicked: that would end this block's session
+    await page.keyboard.press("Escape");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(signOut).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+
   test("dev: the console keeps the simulator controls", async ({ page }) => {
     await mockApi(page, "dev");
     await page.goto("/console");

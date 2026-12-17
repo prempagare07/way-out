@@ -3,6 +3,8 @@
 /**
  * Who is signed in, and the way out of the account. A round initial in the header; tapping it opens a small
  * panel with the name, email, role and "Sign out" (a POST server action, never a link).
+ * A disclosure (button + aria-expanded/aria-controls), not a dialog: focus stays where it is and the panel
+ * follows the button in tab order. Escape or a tap outside closes it; Escape puts focus back on the button.
  */
 import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { useEffect, useId, useRef, useState } from "react";
@@ -27,6 +29,7 @@ export function AccountMenu({ large = false }: { large?: boolean }) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const size = large ? "h-12 w-12 text-[15px]" : "h-9 w-9 text-[13px]";
 
@@ -35,7 +38,11 @@ export function AccountMenu({ large = false }: { large?: boolean }) {
     const onDown = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -62,6 +69,7 @@ export function AccountMenu({ large = false }: { large?: boolean }) {
   return (
     <div ref={box} className="relative shrink-0">
       <button
+        ref={trigger}
         type="button"
         aria-label={`Account: ${name || user.email}`}
         aria-expanded={open}
@@ -74,8 +82,6 @@ export function AccountMenu({ large = false }: { large?: boolean }) {
       {open && (
         <div
           id={panelId}
-          role="dialog"
-          aria-label="Account"
           className="card absolute top-full right-0 z-50 mt-2 w-[min(17rem,calc(100vw-2rem))] p-4"
         >
           <div className="min-w-0">
