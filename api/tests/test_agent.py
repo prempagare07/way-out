@@ -1,5 +1,7 @@
 """Agent turns: the state machine fills a record, corrections stick, requests follow."""
 
+import logging
+
 import pytest
 
 from api.agent import interpreter, templates
@@ -534,6 +536,33 @@ async def test_start_resolves_inbound_by_caller_phone_in_prod(client, db, monkey
         "/agent/turn", json={"callId": out["callId"], "householdId": hh["_id"], "text": "yes"}, headers=AUTH
     )
     assert t.status_code == 200, t.text
+
+
+async def test_start_binds_a_shared_number_to_no_household(client, db, monkeypatch, caplog):
+    """Phones aren't verified yet: a number two real households hold could be either. Unknown caller (404),
+    and the warning says how many, never the number."""
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    await make_household(db, simulated=False, phone="+16025550166")
+    await make_household(db, simulated=False, phone="+16025550166")
+    with caplog.at_level(logging.WARNING):
+        r = await client.post(
+            "/agent/start", json={"callerPhone": "+16025550166", "cartesiaCallId": "ca_shared"}, headers=AUTH
+        )
+    assert r.status_code == 404
+    assert "2 real households" in caplog.text
+    assert "6025550166" not in caplog.text and "0166" not in caplog.text
+    assert await db.calls.count_documents({}) == 0
+
+
+async def test_start_binds_by_phone_when_only_simulated_homes_share_it(client, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    real = await make_household(db, simulated=False, phone="+16025550155")
+    await make_household(db, simulated=True, phone="+16025550155")
+    r = await client.post(
+        "/agent/start", json={"callerPhone": "+16025550155", "cartesiaCallId": "ca_one"}, headers=AUTH
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["householdId"] == real["_id"]
 
 
 async def test_turn_rejects_mismatched_pair(client, db):

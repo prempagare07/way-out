@@ -95,6 +95,8 @@ dropped, so they aren't re-raised.
 
 **S12. A volunteer with no name is shown as "You (…1234)"** (`api/routes/vehicles.py:212`): the last four digits of their phone, on every open read and `/live`. It looks deliberate (so a visitor can find their car), so it's a product call. A digit-free default would close it.
 
+**S13. Phone numbers aren't verified (follow-up, Phase 3).** A resident types their own number on `/me` and nothing checks they hold it. So an inbound call is bound to a household by number only when exactly one real household holds it (`api/routes/agent.py` `household_by_phone`; shared numbers are an unknown caller, logged with a count only), and `/persona` never releases a signed-in resident's household because another house claimed their number (`api/persona.py`). **Number verification (a code sent by text, or a call-back) is required before real dialing** to self-registered households. Tests: `test_agent.py::test_start_binds_a_shared_number_to_no_household`, `test_persona.py::test_moving_a_number_never_releases_a_residents_own_household`.
+
 **Checked and found safe:**
 - The token check uses `hmac.compare_digest` (`api/core/auth.py:12`).
 - No NoSQL injection: params are typed and bodies are Pydantic models with scalar fields.

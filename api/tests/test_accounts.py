@@ -2,12 +2,15 @@
 ops switch, and consent-gated calls. WorkOS is replaced by FakeWorkOS (in-memory users, memberships and
 invitations); the real client never runs in tests."""
 
+from datetime import timedelta
+
 import pytest
 
 from api.agent import dialer
 from api.core import ratelimit, workos
 from api.core.config import get_settings
-from api.tests.factories import make_household, token_for
+from api.core.util import utcnow
+from api.tests.factories import make_household, make_request, token_for
 
 ZONE = "zone_oak_creek_14"
 LON, LAT = -111.73, 34.93
@@ -262,6 +265,32 @@ async def test_resident_sees_only_own_household(anon_client, db):
     assert (await anon_client.get("/households", headers=h("resident", "user_1"))).status_code == 403
 
 
+async def test_my_household_carries_its_open_request_so_a_reload_shows_the_ride(anon_client, db):
+    """/me reads the ride's status from here after a reload: the household's latest open request, or null."""
+    first = (await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))).json()
+    assert first["request"] is None
+    got = (await anon_client.get("/me/household", headers=h("resident", "user_r"))).json()
+    assert got["request"] is None
+    hid, now = got["id"], utcnow()
+    await make_request(db, status="closed", householdId=hid, updatedAt=now)  # newer, but over
+    await make_request(db, status="received", householdId=hid, updatedAt=now, dupOf="rq_other")  # a duplicate
+    ride = await make_request(db, status="en_route", householdId=hid, updatedAt=now - timedelta(minutes=5))
+    await make_request(db, status="driver_accepted")  # someone else's
+    got = (await anon_client.get("/me/household", headers=h("resident", "user_r"))).json()
+    assert set(got["request"]) == {"id", "status", "updatedAt"}
+    assert (
+        got["request"]["id"] == ride["_id"] and got["request"]["status"] == "en_route" and got["request"]["updatedAt"]
+    )
+    # the PUT answer has the same shape, so saving doesn't hide the ride
+    saved = (await anon_client.put("/me/household", json=household_body(), headers=h("resident", "user_r"))).json()
+    assert saved["request"]["id"] == ride["_id"]
+    # once it's closed there's nothing open to show
+    await db.requests.update_one({"_id": ride["_id"]}, {"$set": {"status": "closed"}})
+    assert (await anon_client.get("/me/household", headers=h("resident", "user_r"))).json()["request"] is None
+    # nobody else's household or request leaks in
+    assert (await anon_client.get("/me/household", headers=h("resident", "user_x"))).json() is None
+
+
 @pytest.mark.parametrize("phone", ["+441234567890", "4805551234", "+1480555123", "+1480555123x"])
 async def test_household_rejects_non_us_phone(anon_client, db, phone):
     res = await anon_client.put("/me/household", json=household_body(phone=phone), headers=h("resident", "user_r"))
@@ -406,6 +435,23 @@ async def test_pending_application_count_is_ops_only_and_not_audited(anon_client
     assert res.status_code == 200 and res.json() == {"pending": 2}
     assert await db.audit.count_documents({"kind": "driverApplications"}) == 0
     assert (await anon_client.get("/drivers/applications/count", headers=h("resident", "user_a"))).status_code == 403
+
+
+async def test_operators_and_admins_cant_be_approved_as_drivers(anon_client, client, fake, db):
+    """Applied as a resident, then made operator or admin: approving would make them a driver too. 409."""
+    for uid, role in (("user_o", "operator"), ("user_a2", "admin")):
+        fake.add_user(uid, f"{uid}@example.com")
+        await anon_client.post("/me/join", headers=h(None, uid))
+        res = await anon_client.post("/me/driver-application", json=application_body(), headers=h("resident", uid))
+        assert res.status_code == 200, res.text
+        m = await fake.find_membership(uid)
+        fake.memberships[m["id"]]["role"] = {"slug": role}
+
+        r = await client.post(f"/drivers/applications/{res.json()['id']}/approve")
+        assert r.status_code == 409 and r.json()["detail"] == "Operators and admins can't be drivers"
+        assert fake.role_of(uid) == role
+        assert await db.vehicles.count_documents({"ownerUserId": uid}) == 0
+        assert (await db.driverApplications.find_one({"_id": res.json()["id"]}))["status"] == "pending"
 
 
 async def test_reject_leaves_role(anon_client, client, fake, db):

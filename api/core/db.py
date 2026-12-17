@@ -3,12 +3,14 @@
 import logging
 
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
-from pymongo import ASCENDING, GEOSPHERE
+from pymongo import ASCENDING, DESCENDING, GEOSPHERE
 from pymongo.errors import ConnectionFailure, PyMongoError
 
 from api.core.config import get_settings
 
 log = logging.getLogger(__name__)
+
+AUDIT_TTL_S = 90 * 24 * 3600  # `audit` (ops views of residents' data, denied actions) is kept 90 days
 
 _client: AsyncIOMotorClient | None = None
 _db: AsyncIOMotorDatabase | None = None
@@ -64,6 +66,9 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         ("calls", [("householdId", ASCENDING)], {}),
         ("shelters", [("location", GEOSPHERE)], {}),
         ("auditLog", [("at", ASCENDING)], {}),
+        # who looked at residents' data: kept 90 days, looked up per person
+        ("audit", [("at", ASCENDING)], {"expireAfterSeconds": AUDIT_TTL_S}),
+        ("audit", [("userId", ASCENDING), ("at", DESCENDING)], {}),
         ("plans", [("version", ASCENDING)], {"unique": True}),
     ]
     for coll, keys, opts in specs:

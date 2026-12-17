@@ -220,6 +220,46 @@ async def test_big_views_store_a_count_and_the_first_100_ids(db, client):
     assert len(v["ids"]) == 100 and set(v["ids"]) <= {h["_id"] for h in homes}
 
 
+async def test_empty_views_are_not_audited(db, client):
+    """The Fleet screen refreshes a run every few seconds: a view of nobody's data writes nothing."""
+    v = await make_vehicle(db)
+    assert (await client.get(f"/vehicles/{v['_id']}/run")).status_code == 200  # no offers, no pickups
+    assert (await client.get("/households")).status_code == 200  # no homes
+    assert (await client.get("/requests/open")).status_code == 200
+    assert await db.audit.count_documents({}) == 0
+
+
+async def test_audit_expires_after_90_days_and_is_indexed_per_user(db):
+    """ensure_indexes (run by the db fixture) adds a TTL on audit.at and {userId, at} for "what did X look at".
+    mongomock keeps both index specs, so this holds on the mock and on a real database (--real-db)."""
+    info = (await db.audit.index_information()).values()
+    ttl = [i for i in info if [tuple(k) for k in i["key"]] == [("at", 1)]]
+    assert len(ttl) == 1 and ttl[0]["expireAfterSeconds"] == 90 * 24 * 3600
+    assert any([tuple(k) for k in i["key"]] == [("userId", 1), ("at", -1)] for i in info)
+
+
+async def test_head_is_checked_like_get(db, anon_client):
+    """HEAD has no row of its own: it gets GET's rule, so it neither 403s every caller nor skips the check.
+    (FastAPI routes don't answer HEAD today, 405; the rule holds if one ever does.)"""
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+
+    def conn(path: str, role: str | None = None) -> Request:
+        headers = [(b"authorization", f"Bearer {token_for(role)}".encode())] if role else []
+        return Request(
+            {"type": "http", "method": "HEAD", "path": path, "headers": headers, "route": SimpleNamespace(path=path)}
+        )
+
+    assert await access.enforce_access(conn("/health")) is None
+    assert (await access.enforce_access(conn("/households", "operator"))).role == "operator"
+    for role, code in (("resident", 403), (None, 401)):
+        with pytest.raises(HTTPException) as e:
+            await access.enforce_access(conn("/households", role))
+        assert e.value.status_code == code
+    assert (await anon_client.head("/households")).status_code in (401, 405)  # never served without a check
+
+
 async def test_driver_cancels_only_their_own_pickup(db, anon_client):
     mine = await make_vehicle(db, ownerUserId="user_driver")
     other = await make_vehicle(db, ownerUserId="user_someone_else")

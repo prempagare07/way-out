@@ -186,6 +186,8 @@ export type MyHousehold = {
   reach?: string;
   role?: string;
   safeAt?: string;
+  /** The household's latest open ride request (null when none): /me's status after a reload. */
+  request?: { id: string; status: string; updatedAt?: string | null } | null;
 };
 
 export type DriverApplicationIn = {

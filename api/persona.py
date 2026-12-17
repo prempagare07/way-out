@@ -93,11 +93,11 @@ async def release(db: AsyncIOMotorDatabase, household_id: str, *, reason: str) -
 
 
 async def release_other_houses(db: AsyncIOMotorDatabase, phone: str, keep: str) -> list[str]:
-    """One house per phone number: when a number claims a new house, its earlier houses go back to stand-ins."""
-    ids = [
-        h["_id"]
-        async for h in db.households.find({"phone": phone, "simulated": False, "_id": {"$ne": keep}}, {"_id": 1})
-    ]
+    """One house per phone number: when a number claims a new house, its earlier houses go back to stand-ins.
+    A resident's own household (signed up, `ownerUserId`) is never released: numbers aren't verified, so a
+    number typed here proves nothing about theirs."""
+    q = {"phone": phone, "simulated": False, "_id": {"$ne": keep}, "ownerUserId": {"$exists": False}}
+    ids = [h["_id"] async for h in db.households.find(q, {"_id": 1})]
     for hid in ids:
         await release(db, hid, reason="this phone number moved to another house")
     return ids

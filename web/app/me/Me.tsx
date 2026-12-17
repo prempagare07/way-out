@@ -269,12 +269,16 @@ export function Me() {
     const live = liveHouseholds[saved.id] as Partial<MyHousehold> | undefined;
     return live ? { ...saved, ...live } : saved;
   }, [saved, liveHouseholds]);
+  // The open request GET /me/household gave (so a reload still shows the ride), then whatever /live has sent
+  // since: a live copy of the same request replaces it, and the newest wins.
   const request = useMemo(() => {
     if (!household) return undefined;
-    return Object.values(liveRequests)
-      .filter((r) => r.householdId === household.id && !r.dupOf)
-      .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))[0];
-  }, [household, liveRequests]);
+    const seeded = saved?.request;
+    const live = Object.values(liveRequests).filter((r) => r.householdId === household.id && !r.dupOf);
+    const all: Record<string, unknown>[] =
+      seeded && !liveRequests[seeded.id] ? [{ ...seeded, householdId: household.id }, ...live] : live;
+    return all.sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))[0];
+  }, [household, saved, liveRequests]);
 
   return (
     <>

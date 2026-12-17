@@ -52,7 +52,7 @@ def test_live_closes_4401_without_auth(db, monkeypatch):
 
 
 def test_live_closes_4401_on_bad_token(db):
-    for token in ("nope", token_for("operator", exp=int(time.time()) - 10), token_for("operator", iss="https://x")):
+    for token in ("nope", token_for("operator", exp=int(time.time()) - 60), token_for("operator", iss="https://x")):
         with _client().websocket_connect("/live") as ws:
             ws.send_json({"type": "auth", "token": token})
             assert _closed_with(ws) == 4401

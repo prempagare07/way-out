@@ -93,6 +93,16 @@ async def test_persona_edit_address_and_phone(client, db):
     assert log and "+1602" not in str(log)
 
 
+async def test_moving_a_number_never_releases_a_residents_own_household(client, db):
+    """Numbers aren't verified: typing one into /persona must not wipe a signed-in resident's household."""
+    mine = await make_household(db, simulated=False, phone="+16025550000", ownerUserId="user_r")
+    real = await _real_home(db)
+    r = await client.patch(f"/persona/{real['_id']}", json={"phone": "+16025550000"}, headers=AUTH)
+    assert r.status_code == 200
+    kept = await db.households.find_one({"_id": mine["_id"]})
+    assert kept["simulated"] is False and kept["phone"] == "+16025550000"
+
+
 async def test_persona_remove_takes_the_person_off_and_stops_calls(client, db):
     real = await _real_home(db, role="needs_ride", reach="answered", record={"canLeave": "no", "peopleCount": 1})
     req = await upsert_for_household(db, real["_id"])

@@ -1,5 +1,6 @@
 """POST /agent/start, POST /agent/turn. Bearer INTERNAL_TOKEN."""
 
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +12,7 @@ from api.core.config import get_settings
 from api.core.db import get_db
 from api.core.util import new_id
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/agent", tags=["agent"], dependencies=[Depends(require_internal_token)])
 
 
@@ -35,9 +37,9 @@ class TurnBody(BaseModel):
 async def agent_start(body: StartBody) -> dict:
     """→ {say: [str], stage, callId, householdId, callType}
 
-    Which call is this? In order: the call we dialed (matched by Cartesia's call id), then the
-    household with the caller's number (inbound). The ids in the body count only in dev and test (S10):
-    anywhere else the token must not be a way to act as any household.
+    Which call is this? In order: the call we dialed (matched by Cartesia's call id), then the household
+    with the caller's number (inbound; only when exactly one real household holds it). The ids in the body
+    count only in dev and test (S10): anywhere else the token must not be a way to act as any household.
     """
     db = get_db()
     # Body ids are the dev/test fallback only; otherwise start from nothing and resolve on the server.
@@ -49,7 +51,7 @@ async def agent_start(body: StartBody) -> dict:
         if ours:
             call_id, household_id, call_type = ours["_id"], ours["householdId"], ours.get("direction", "outbound")
     if (not household_id or not call_id) and body.callerPhone:
-        hh = await db.households.find_one({"phone": body.callerPhone, "simulated": {"$ne": True}})
+        hh = await household_by_phone(db, body.callerPhone)
         if hh:
             household_id, call_type = hh["_id"], "inbound"
             call_id = call_id or f"call_in_{body.cartesiaCallId or new_id('c')}"
@@ -57,6 +59,17 @@ async def agent_start(body: StartBody) -> dict:
         raise HTTPException(404, "can't tell which household this call is for")
     out = await session.start(db, household_id, call_type, call_id)
     return {**out, "callId": call_id, "householdId": household_id, "callType": call_type}
+
+
+async def household_by_phone(db, phone: str) -> dict | None:
+    """The one real household with this number, or None. Numbers aren't verified yet (AUDIT S13): when two
+    real households hold the same number, the caller could be either, so they're an unknown caller."""
+    homes = await db.households.find({"phone": phone, "simulated": {"$ne": True}}).to_list(2)
+    if len(homes) > 1:
+        n = await db.households.count_documents({"phone": phone, "simulated": {"$ne": True}})
+        log.warning("inbound call: %d real households share the caller's number; treated as unknown", n)
+        return None
+    return homes[0] if homes else None
 
 
 @router.post("/turn")

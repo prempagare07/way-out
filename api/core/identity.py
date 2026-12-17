@@ -1,6 +1,8 @@
 """Verify WorkOS access tokens (RS256, checked against the WorkOS JWKS) and expose the caller."""
 
 import logging
+import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -37,9 +39,35 @@ def _jwks_client(client_id: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(f"https://api.workos.com/sso/jwks/{client_id}", cache_keys=True, lifespan=3600, timeout=5)
 
 
+LEEWAY_S = 30  # clock skew allowed on exp and iat
+REFETCH_EVERY_S = 60.0  # an unknown kid fetches the JWKS again at most this often (process-wide)
+_last_refetch: float | None = None
+_refetch_lock = threading.Lock()
+
+
+def _key_for(jwks, token: str):
+    """The key in `jwks` for `token`'s kid. The cached set (refreshed hourly) is tried first. An unknown kid
+    (WorkOS rotated keys, or a forged header) fetches the set again only if no other did in the last minute,
+    so junk tokens can't make every request a call to WorkOS. Otherwise: PyJWKClientError, a 401."""
+    global _last_refetch
+    kid = jwt.get_unverified_header(token).get("kid")
+    for k in jwks.get_signing_keys():
+        if k.key_id == kid:
+            return k.key
+    with _refetch_lock:
+        now = time.monotonic()
+        if _last_refetch is not None and now - _last_refetch < REFETCH_EVERY_S:
+            raise jwt.PyJWKClientError("unknown signing key")
+        _last_refetch = now
+    for k in jwks.get_signing_keys(refresh=True):
+        if k.key_id == kid:
+            return k.key
+    raise jwt.PyJWKClientError("unknown signing key")
+
+
 def _signing_key(token: str):
     """The key that signed `token`. Tests replace this so they never fetch the real JWKS."""
-    return _jwks_client(get_settings().workos_client_id).get_signing_key_from_jwt(token).key
+    return _key_for(_jwks_client(get_settings().workos_client_id), token)
 
 
 def verify_token(token: str) -> Principal:
@@ -51,6 +79,7 @@ def verify_token(token: str) -> Principal:
             token,
             _signing_key(token),
             algorithms=["RS256"],
+            leeway=LEEWAY_S,
             issuer=f"https://api.workos.com/user_management/{s.workos_client_id}",
             options={"require": ["exp", "iat", "sub", "sid"], "verify_aud": False},
         )

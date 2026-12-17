@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/drivers", tags=["drivers"])
 
 KEEP_ROLE = ("driver", "operator", "admin")  # approving never demotes ops
+OPS_ROLES = ("operator", "admin")  # can't also drive: approving their application is a 409
 
 
 @router.get("/applications")
@@ -85,6 +86,10 @@ async def approve(request: Request, app_id: str, wos: WorkOS = Depends(get_worko
     the application has its car)."""
     db = get_db()
     p = principal(request)
+    pending = await db.driverApplications.find_one({"_id": app_id}, {"userId": 1})
+    if pending is not None and role_of(await wos.find_membership(pending["userId"]) or {}) in OPS_ROLES:
+        # the application stays pending; reject it to clear the queue
+        raise HTTPException(409, "Operators and admins can't be drivers")
     app, resumed = await _claim_for_approval(db, app_id, p.user_id)
     uid = app["userId"]
     try:

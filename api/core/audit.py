@@ -12,7 +12,11 @@ MAX_IDS = 100  # a 6,000-home list would otherwise write ~100 KB per view
 
 
 async def audit_view(db: AsyncIOMotorDatabase, p: Principal, kind: str, ids: list[str]) -> None:
+    """One doc per view that showed someone's data. A view of nobody (an empty run, an empty list) writes
+    nothing: the Fleet screen polls runs every few seconds. Docs expire after 90 days (api/core/db.py)."""
     ids = list(ids)
+    if not ids:
+        return
     doc = {
         "_id": new_id("av"),
         "userId": p.user_id,

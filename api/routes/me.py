@@ -14,6 +14,7 @@ from api.core.db import get_db
 from api.core.util import new_id, utcnow
 from api.core.workos import WorkOS, WorkOSError, get_workos, role_of
 from api.models.account import CONSENT_TEXT_VERSION, Consent, DriverApplicationIn, MyHouseholdIn
+from api.requests import OPEN_STATUSES
 from api.routes._util import out
 from api.routes.households import household_fields, new_household
 
@@ -84,10 +85,29 @@ async def join(request: Request, wos: WorkOS = Depends(get_workos)) -> dict:
     return {"role": role, "organizationId": wos.organization_id}
 
 
+async def _with_request(db, hh: dict | None) -> dict | None:
+    """The household as the resident sees it, with `request`: its latest open ride request (not closed, not a
+    duplicate) as {id, status, updatedAt}, or null. /me shows where the ride stands from it after a reload."""
+    if hh is None:
+        return None
+    rows = (
+        await db.requests.find(
+            {"householdId": hh["_id"], "status": {"$in": sorted(OPEN_STATUSES)}, "dupOf": None},
+            {"status": 1, "updatedAt": 1},
+        )
+        .sort("updatedAt", -1)
+        .limit(1)
+        .to_list(1)
+    )
+    req = {"id": rows[0]["_id"], "status": rows[0]["status"], "updatedAt": rows[0].get("updatedAt")} if rows else None
+    return {**out(hh), "request": req}
+
+
 @router.get("/household")
 async def get_household(request: Request) -> dict | None:
-    """→ the caller's household, or null before they've saved one."""
-    return out(await get_db().households.find_one({"ownerUserId": principal(request).user_id}))
+    """→ the caller's household with its open `request` (see _with_request), or null before they've saved one."""
+    db = get_db()
+    return await _with_request(db, await db.households.find_one({"ownerUserId": principal(request).user_id}))
 
 
 @router.put("/household")
@@ -109,7 +129,7 @@ async def put_household(request: Request, body: MyHouseholdIn) -> dict:
         raise HTTPException(
             422, [{"type": "missing", "loc": ["body", "phone"], "msg": "a phone number is needed the first time"}]
         )
-    return out(doc)
+    return await _with_request(db, doc)
 
 
 @router.post("/driver-application")

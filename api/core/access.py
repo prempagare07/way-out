@@ -143,7 +143,8 @@ async def enforce_access(conn: HTTPConnection) -> Principal | None:
     if conn.scope["type"] != "http":
         return None  # WebSocket: /live authenticates with its first message (no headers in browsers)
     route = conn.scope.get("route")
-    key = (conn.scope["method"], getattr(route, "path", ""))
+    method = conn.scope["method"]
+    key = ("GET" if method == "HEAD" else method, getattr(route, "path", ""))  # HEAD reads what GET reads
     rule = ACCESS.get(key)
     if rule is None:
         log.error("route %s %s has no access rule; refusing", *key)
