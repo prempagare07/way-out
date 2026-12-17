@@ -30,21 +30,27 @@ log = logging.getLogger(__name__)
 
 
 async def set_zone_status(
-    db: AsyncIOMotorDatabase, zone_id: str, status: str, *, source: str, source_url: str | None
+    db: AsyncIOMotorDatabase, zone_id: str, status: str, *, source: str, source_url: str | None, by: str | None = None
 ) -> dict[str, Any] | None:
     """The one place a zone's status changes (the webhook, the fire). The dialer reacts to set/go."""
     prev = await db.zones.find_one({"_id": zone_id})
     await db.zones.update_one(
         {"_id": zone_id},
         {
-            "$set": {"status": status, "sourceUrl": source_url, "source": source, "updatedAt": utcnow()},
+            "$set": {
+                "status": status,
+                "sourceUrl": source_url,
+                "source": source,
+                "updatedBy": by,
+                "updatedAt": utcnow(),
+            },
             "$setOnInsert": {"name": zone_id, "county": ""},
         },
         upsert=True,
     )
     before = prev.get("status") if prev else None
     if before != status:
-        await audit.log(db, "zone_status", f"{before} → {status}", zoneId=zone_id, source=source)
+        await audit.log(db, "zone_status", f"{before} → {status}", zoneId=zone_id, source=source, by=by)
     return await db.zones.find_one({"_id": zone_id})
 
 

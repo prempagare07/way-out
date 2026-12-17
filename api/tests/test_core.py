@@ -69,6 +69,17 @@ async def test_zone_status_webhook(client, anon_client, db):
     assert await db.auditLog.count_documents({"kind": "zone_status"}) == 1
 
 
+async def test_zone_status_names_the_operator_and_the_webhook(client, db):
+    url = "/zones/zone_oak_creek_14/status"
+    assert (await client.post(url, json={"status": "set"})).status_code == 200  # signed-in operator
+    zone = await db.zones.find_one({"_id": "zone_oak_creek_14"})
+    assert zone["source"] == "operator" and zone["updatedBy"] == "user_test"
+    assert (await db.auditLog.find_one({"kind": "zone_status"}))["refs"]["by"] == "user_test"
+    assert (await client.post(url, json={"status": "go"}, headers=AUTH)).status_code == 200  # internal token
+    zone = await db.zones.find_one({"_id": "zone_oak_creek_14"})
+    assert zone["source"] == "webhook" and zone.get("updatedBy") is None
+
+
 async def test_stubs_say_who_owns_them(client):
     # Every endpoint is built except photo reports, which are still a stub.
     res = await client.post("/hazards/photo")

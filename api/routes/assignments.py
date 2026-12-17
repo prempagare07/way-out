@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from api import assignments as asg
 from api import requests as rq
-from api.core.access import owns_assignment, principal
+from api.core.access import OPS, owns_assignment, principal
 from api.core.db import get_db
 from api.routes._util import out
 
@@ -46,8 +46,12 @@ async def decline(request: Request, assignment_id: str) -> dict:
 
 @router.post("/{assignment_id}/cancel")
 async def cancel(request: Request, assignment_id: str) -> dict:
-    """Driver can't make it (or ops withdraw it) → revoke this one pickup → request reassigning → resident is told."""
-    await owns_assignment(get_db(), principal(request), assignment_id)
+    """Driver can't make it (or ops withdraw it) → revoke this one pickup → request reassigning → resident is told.
+    The audit says which: "driver cancelled", or "withdrawn by an operator" with the operator's user id."""
+    p = principal(request)
+    await owns_assignment(get_db(), p, assignment_id)
+    if p.role in OPS:
+        return await _run(asg.revoke(get_db(), assignment_id, reason="withdrawn by an operator", by=p.user_id))
     return await _run(asg.revoke(get_db(), assignment_id, reason="driver cancelled"))
 
 

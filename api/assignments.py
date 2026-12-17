@@ -144,7 +144,7 @@ async def decline(db: AsyncIOMotorDatabase, assignment_id: str) -> dict[str, Any
     return a
 
 
-async def revoke(db: AsyncIOMotorDatabase, assignment_id: str, *, reason: str) -> dict[str, Any]:
+async def revoke(db: AsyncIOMotorDatabase, assignment_id: str, *, reason: str, by: str = "system") -> dict[str, Any]:
     """An accepted pickup can't happen (driver cancels / no route in time). The resident is told.
 
     Only this pickup is revoked; the driver's other accepted stops stay as they were.
@@ -159,10 +159,12 @@ async def revoke(db: AsyncIOMotorDatabase, assignment_id: str, *, reason: str) -
         current = await _get(db, assignment_id)
         raise AssignmentError(f"assignment is {current['status']}, not accepted")
 
-    await rq.transition(db, a["requestId"], "reassigning", reason=reason, allowed_from={"driver_accepted", "en_route"})
+    await rq.transition(
+        db, a["requestId"], "reassigning", reason=reason, by=by, allowed_from={"driver_accepted", "en_route"}
+    )
     await callbacks.enqueue(db, a["requestId"], assignment_id, "reassigning")
     await _vehicle_status(db, a["vehicleId"])
-    await audit.log(db, "assignment_revoked", reason, assignmentId=assignment_id)
+    await audit.log(db, "assignment_revoked", reason, assignmentId=assignment_id, by=by)
     return a
 
 

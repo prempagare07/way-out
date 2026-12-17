@@ -186,6 +186,51 @@ def test_ratelimit_check_raises_429_with_retry_after():
     assert e.value.status_code == 429 and 1 <= int(e.value.headers["Retry-After"]) <= 60
 
 
+def test_ratelimit_forgets_keys_whose_window_has_passed(monkeypatch):
+    """Keys of people who stopped writing don't pile up: an emptied window is deleted."""
+    clock = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+    ratelimit.check("join:user_a", 10, 60)
+    clock[0] += 61
+    ratelimit.check("join:user_b", 10, 60)
+    assert "join:user_a" not in ratelimit._hits and "join:user_b" in ratelimit._hits
+
+
+def test_ratelimit_after_a_window_expires_the_key_is_limited_afresh(monkeypatch):
+    """A key whose hits all expired (between sweeps) is recreated with its window, so it stays limited and the
+    next sweep can prune it."""
+    from fastapi import HTTPException
+
+    clock = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+    ratelimit.check("k", 2, 10)
+    clock[0] += 11  # expired; no sweep yet (they run once a minute): pruned, deleted, made again for this hit
+    ratelimit.check("k", 2, 10)
+    assert ratelimit._window["k"] == 10 and len(ratelimit._hits["k"]) == 1
+    ratelimit.check("k", 2, 10)
+    with pytest.raises(HTTPException) as e:
+        ratelimit.check("k", 2, 10)
+    assert e.value.status_code == 429
+    clock[0] += 61  # the sweep prunes it without error
+    ratelimit.check("other", 2, 10)
+    assert "k" not in ratelimit._hits and "k" not in ratelimit._window
+
+
+def test_ratelimit_sweep_survives_orphan_keys(monkeypatch):
+    """One inconsistent key (a deque with no window, or a window with no deque) can't abort the sweep."""
+    from collections import deque
+
+    clock = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+    ratelimit._hits["orphan_hits"] = deque([10.0])
+    ratelimit._window["orphan_window"] = 60
+    ratelimit._hits["old"], ratelimit._window["old"] = deque([10.0]), 60
+    ratelimit.check("k", 2, 60)  # sweeps
+    for k in ("orphan_hits", "orphan_window", "old"):
+        assert k not in ratelimit._hits and k not in ratelimit._window
+    assert "k" in ratelimit._hits and ratelimit._window["k"] == 60
+
+
 async def test_me_reports_role_household_and_application(anon_client, fake):
     fake.add_user("user_a", "ana@example.com")
     res = await anon_client.get("/me", headers=h(None, "user_a"))

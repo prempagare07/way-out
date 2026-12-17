@@ -305,6 +305,23 @@ async def test_driver_cancels_only_their_own_pickup(db, anon_client):
     assert r.status_code == 200, r.text
 
 
+async def test_ops_cancel_is_recorded_as_an_operator_withdrawal(db, client, anon_client):
+    vh = await make_vehicle(db, ownerUserId="user_driver")
+    req = await make_request(db, status="driver_accepted")
+    a = await make_assignment(db, req["_id"], vh["_id"], status="accepted")
+    assert (await client.post(f"/assignments/{a['_id']}/cancel")).status_code == 200
+    move = await db.auditLog.find_one({"kind": "request_transition", "refs.requestId": req["_id"]})
+    assert move["refs"]["reason"] == "withdrawn by an operator" and move["refs"]["by"] == "user_test"
+    assert (await db.auditLog.find_one({"kind": "assignment_revoked"}))["refs"]["by"] == "user_test"
+
+    req2 = await make_request(db, status="driver_accepted")
+    b = await make_assignment(db, req2["_id"], vh["_id"], status="accepted")
+    h = {"Authorization": f"Bearer {token_for('driver', user_id='user_driver')}"}
+    assert (await anon_client.post(f"/assignments/{b['_id']}/cancel", headers=h)).status_code == 200
+    move = await db.auditLog.find_one({"kind": "request_transition", "refs.requestId": req2["_id"]})
+    assert move["refs"]["reason"] == "driver cancelled"
+
+
 async def test_vehicles_volunteer_is_gone(client, db):
     hh = await make_household(db)
     res = await client.post("/vehicles/volunteer", json={"householdId": hh["_id"], "phone": "+14805551234"})
