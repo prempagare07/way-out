@@ -17,6 +17,3 @@ export const E2E_USERS: { role: Role; emailVar: (typeof E2E_VARS)[number] }[] = 
   { role: "driver", emailVar: "E2E_DRIVER_EMAIL" },
   { role: "resident", emailVar: "E2E_RESIDENT_EMAIL" },
 ];
-
-/** storageState file for a role (gitignored). */
-export const authFile = (role: Role) => `e2e/.auth/${role}.json`;

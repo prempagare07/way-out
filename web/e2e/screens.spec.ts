@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Role } from "../lib/roles";
-import { authFile, e2eMissing } from "./users";
+import { freshSession, watchErrors } from "./session";
+import { e2eMissing } from "./users";
 
 /**
  * The signed-in screens (/me, /me/drive, /admin, /console/drivers) at phone and desktop widths. Runs in the
- * `roles` project (`pnpm test:e2e:roles`): the session comes from roles.setup.ts (real WorkOS staging sign-in),
+ * `roles` project (`pnpm test:e2e:roles`): each block signs in for itself (e2e/session.ts, real WorkOS staging),
  * the API on :8000 and the address lookup are mocked with page.route, so no data is written.
  */
 const API = "http://localhost:8000";
@@ -62,13 +62,6 @@ async function mockApi(page: Page, routes: Record<string, unknown>): Promise<Cal
   return calls;
 }
 
-function watchErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  return errors;
-}
-
 async function expectNoOverflow(page: Page) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over, "no horizontal scroll").toBeLessThanOrEqual(0);
@@ -92,10 +85,6 @@ async function expectTapTargets(page: Page) {
   expect(small, "tap targets under 48 px").toEqual([]);
 }
 
-function signedInAs(role: Role) {
-  test.use({ storageState: authFile(role) });
-}
-
 const ME = {
   userId: "user_1",
   email: "r@example.com",
@@ -110,7 +99,7 @@ for (const w of WIDTHS) {
     test.use({ viewport: { width: w.width, height: w.height } });
 
     test.describe("resident", () => {
-      signedInAs("resident");
+      freshSession("resident", `screens-${w.name}-resident`);
 
       test("/me: save my household sends consent.calls", async ({ page }) => {
         const errors = watchErrors(page);
@@ -155,6 +144,27 @@ for (const w of WIDTHS) {
         expect(errors).toEqual([]);
       });
 
+      test("/me: after a reload the ride's status comes from GET /me/household", async ({ page }) => {
+        const errors = watchErrors(page);
+        const household = {
+          id: "hh_1",
+          address: "25 Oak Creek Rd, Sedona, Arizona, 86336",
+          location: { coordinates: [-111.76, 34.87] },
+          people: 2,
+          mobility: ["walker"],
+          consent: { calls: true, texts: false, textVersion: "2026-12-v1" },
+          reach: "reached",
+          role: "needs_ride",
+          request: { id: "rq_1", status: "en_route", updatedAt: new Date().toISOString() },
+        };
+        await mockApi(page, { "GET /me": { ...ME, household: true }, "GET /me/household": household });
+        await page.goto("/me");
+        // /live sends nothing here: the status can only have come from the household's `request`.
+        await expect(page.getByText("Your driver is on the way")).toBeVisible();
+        await expectNoOverflow(page);
+        expect(errors).toEqual([]);
+      });
+
       test("/me/drive: apply to drive", async ({ page }) => {
         const errors = watchErrors(page);
         await mockApi(page, { "GET /me": ME, "GET /me/driver-application": null });
@@ -167,7 +177,7 @@ for (const w of WIDTHS) {
     });
 
     test.describe("admin", () => {
-      signedInAs("admin");
+      freshSession("admin", `screens-${w.name}-admin`);
 
       test("/admin: invite is the primary action", async ({ page }) => {
         const errors = watchErrors(page);
@@ -192,7 +202,7 @@ for (const w of WIDTHS) {
     });
 
     test.describe("operator", () => {
-      signedInAs("operator");
+      freshSession("operator", `screens-${w.name}-operator`);
 
       test("/console/drivers: approve calls the approve endpoint", async ({ page }) => {
         const errors = watchErrors(page);

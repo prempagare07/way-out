@@ -1,10 +1,11 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { landingFor, type Role } from "../lib/roles";
-import { authFile, e2eMissing } from "./users";
+import { freshSession, jwtExpiryMs, watchErrors } from "./session";
+import { e2eMissing } from "./users";
 
 /**
- * Real sign-in per role (WorkOS staging). Runs in the `roles` project (`pnpm test:e2e:roles`): the sessions come
- * from roles.setup.ts. The first block talks to the real API on :8000 (pages, redirects and one forbidden call
+ * Real sign-in per role (WorkOS staging). Runs in the `roles` project (`pnpm test:e2e:roles`), one test at a
+ * time: each describe block signs in for itself (e2e/session.ts freshSession; refresh tokens are single-use). The first block talks to the real API on :8000 (pages, redirects and one forbidden call
  * per role). The rest mock the API with page.route, so they write nothing: the operator console checks that
  * used to be in prod-hides-sim.spec.ts, and the error paths that need a signed-in screen.
  */
@@ -13,10 +14,6 @@ const WS = `${API.replace("http", "ws")}/live`;
 
 test.skip(process.env.E2E_ROLES !== "1", "signed-in checks run with `pnpm test:e2e:roles`");
 test.skip(e2eMissing().length > 0, "missing E2E_* in web/.env.local");
-
-function signedInAs(role: Role) {
-  test.use({ storageState: authFile(role) });
-}
 
 /** Per role: a screen it may not open, and an API call it may not make (CONTRACT §2 Access). */
 const FORBIDDEN: Record<Role, { page: string; call: { method: string; path: string } }> = {
@@ -28,7 +25,7 @@ const FORBIDDEN: Record<Role, { page: string; call: { method: string; path: stri
 
 for (const role of Object.keys(FORBIDDEN) as Role[]) {
   test.describe(`${role}, real API`, () => {
-    signedInAs(role);
+    freshSession(role, `roles-real-api-${role}`);
     const landing = landingFor(role);
     const { page: forbiddenPage, call } = FORBIDDEN[role];
 
@@ -107,15 +104,8 @@ async function mockApi(
 const count = (calls: Calls, method: string, path: string) =>
   calls.filter((c) => c.method === method && c.path === path).length;
 
-function watchErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  return errors;
-}
-
 test.describe("operator console (mocked API)", () => {
-  signedInAs("operator");
+  freshSession("operator", "roles-operator-console");
 
   // Moved from prod-hides-sim.spec.ts: the console needs a session now.
   test("prod: the console shows no simulator controls and never calls /sim", async ({ page }) => {
@@ -169,36 +159,48 @@ test.describe("operator console (mocked API)", () => {
   });
 
   test("a token renewal reloads state only when the role changed", async ({ page }) => {
-    // /live renews ~1 min before the token expires; the fake clock gets there without waiting.
+    // /live renews a minute before the access token's exp (lib/live.ts sendAuth). Once signed in, the clock is
+    // paused and moved exactly past each renewal the app scheduled, so real time (and the real token's exp)
+    // can't fire an extra renewal mid-test.
     await page.clock.install();
     // Auth frames on the newest socket (dev mounts effects twice, so an early socket may come and go).
     let auths = 0;
+    let tokens: string[] = [];
     const calls = await mockApi(page, "prod", {}, (ws) => {
       let n = 0;
       auths = 0;
+      tokens = [];
       ws.onMessage((m) => {
-        const frame = JSON.parse(String(m)) as { type?: string };
+        const frame = JSON.parse(String(m)) as { type?: string; token?: string };
         if (frame.type !== "auth") return;
         auths = ++n;
+        tokens.push(frame.token ?? "");
         // Sign-in and the first renewal: operator. The second renewal: the role was changed to admin.
         ws.send(JSON.stringify({ type: "ready", role: n < 3 ? "operator" : "admin" }));
       });
     });
     const reloads = () => count(calls, "GET", "/requests/open");
+    /** Run the paused clock just past the renewal scheduled for the latest token (never past the next one:
+     * that is scheduled only once the refresh comes back, after this returns). */
+    const runToRenewal = async () => {
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.runFor(Math.max(5_000, jwtExpiryMs(tokens.at(-1)!) - now - 60_000) + 1_000);
+    };
 
     await page.goto("/console");
     await expect(page.getByRole("button", { name: "Solve now" })).toBeVisible();
     await expect.poll(() => auths).toBe(1);
     await expect.poll(reloads).toBeGreaterThan(0);
     await page.waitForLoadState("networkidle");
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1_000));
     const before = reloads();
 
-    await page.clock.fastForward("30:00"); // the first renewal: same role
+    await runToRenewal(); // the first renewal: same role
     await expect.poll(() => auths, { timeout: 15_000 }).toBe(2);
     await page.waitForLoadState("networkidle");
     expect(reloads(), "a same-role renewal doesn't reload").toBe(before);
 
-    await page.clock.fastForward("10:00"); // the next renewal: the role changed
+    await runToRenewal(); // the next renewal: the role changed
     await expect.poll(() => auths, { timeout: 15_000 }).toBe(3);
     await expect.poll(reloads, { message: "a role change reloads state" }).toBeGreaterThan(before);
   });
@@ -239,7 +241,7 @@ test.describe("operator console (mocked API)", () => {
 });
 
 test.describe("resident household form (mocked API)", () => {
-  signedInAs("resident");
+  freshSession("resident", "roles-resident-form");
   const ME = { userId: "user_1", email: "r@example.com", role: "resident", household: false, driverApplication: null, vehicleIds: [] };
 
   async function fillAddressAndPhone(page: Page) {

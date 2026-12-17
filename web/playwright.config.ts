@@ -62,6 +62,10 @@ export default defineConfig({
       name: "roles",
       testMatch: /(roles|screens)\.spec\.ts/,
       dependencies: ["setup"],
+      // One at a time: each block signs in afresh and passes its rotated session from test to test
+      // (e2e/session.ts); parallel workers would race WorkOS's single-use refresh tokens.
+      workers: 1,
+      fullyParallel: false,
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${AUTH_PORT}` },
     },
   ],
