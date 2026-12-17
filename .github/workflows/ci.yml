@@ -55,6 +55,13 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: https://api-dev.example.invalid
       - name: browser checks (Playwright, API mocked)
+        # Placeholder WorkOS settings (not secrets, not real): the middleware builds the sign-in redirect and
+        # the tests check it without following it, so nothing reaches WorkOS. Project no-workos blanks them.
+        env:
+          WORKOS_CLIENT_ID: client_ci_placeholder
+          WORKOS_API_KEY: sk_test_ci_placeholder_not_a_real_key
+          WORKOS_COOKIE_PASSWORD: ci-placeholder-cookie-password-not-a-secret-000
+          NEXT_PUBLIC_WORKOS_REDIRECT_URI: http://localhost:3100/callback
         run: pnpm exec playwright install --with-deps chromium && pnpm test:e2e
 
   # Real sign-in per role against WorkOS staging (web/e2e/roles.setup.ts, roles.spec.ts, screens.spec.ts).

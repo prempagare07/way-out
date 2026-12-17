@@ -1,22 +1,43 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIResponse } from "@playwright/test";
 
 /**
  * Signed out: every app screen sends you to sign in; the landing pages and static files stay public.
- * No WorkOS account needed: requests to WorkOS are answered here, so the test only checks where we were sent.
+ * No WorkOS account needed: redirects are checked without following them (a followed redirect would reach the
+ * real WorkOS, which page.route can't catch), so any WorkOS settings work: CI uses placeholders.
  */
 const API = "http://localhost:8000";
 const WORKOS = /^https:\/\/(api\.workos\.com|[a-z0-9-]+\.authkit\.app)\//;
+// What the dev server was started with (web/.env.local, or the CI placeholders); the config loads .env.local.
+const CLIENT_ID = process.env.WORKOS_CLIENT_ID ?? "";
+const REDIRECT_URI = process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ?? "";
 
-test.beforeEach(async ({ page }) => {
-  await page.route(WORKOS, (route) =>
-    route.fulfill({ status: 200, contentType: "text/html", body: "<title>AuthKit</title><h1>Sign in</h1>" }),
-  );
+/** A redirect straight to WorkOS's hosted sign-in, for this app, coming back to our callback. */
+function expectAuthKitRedirect(res: APIResponse, what: string) {
+  expect([302, 303, 307], what).toContain(res.status());
+  const location = new URL(res.headers()["location"] ?? "", "http://not-workos.invalid");
+  expect(location.protocol, what).toBe("https:");
+  expect(location.hostname, what).toMatch(/(^|\.)workos\.com$/);
+  expect(location.pathname, what).toBe("/user_management/authorize");
+  const q = location.searchParams;
+  expect(q.get("client_id"), what).toBe(CLIENT_ID);
+  expect(q.get("redirect_uri"), what).toBe(REDIRECT_URI);
+  expect(q.get("response_type"), what).toBe("code");
+  expect(q.get("provider"), what).toBe("authkit");
+  // sealed with the cookie password: the return path and PKCE verifier, unreadable to the browser
+  expect(q.get("state") ?? "", what).toMatch(/^Fe26\.2\*\S{40,}$/);
+  expect(q.get("code_challenge") ?? "", what).not.toBe("");
+}
+
+test.beforeAll(() => {
+  expect(CLIENT_ID, "WORKOS_CLIENT_ID (any value) for the dev server").not.toBe("");
+  expect(REDIRECT_URI, "NEXT_PUBLIC_WORKOS_REDIRECT_URI for the dev server").toMatch(/^https?:\/\/[^/]+\/callback$/);
 });
 
 for (const path of ["/console", "/calls", "/driver", "/driver/fleet", "/me", "/admin"]) {
-  test(`signed out: ${path} goes to sign-in`, async ({ page }) => {
-    await page.goto(path);
-    await expect(page).toHaveURL((url) => WORKOS.test(url.href) || url.pathname === "/login");
+  test(`signed out: ${path} goes to sign-in`, async ({ request }) => {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expectAuthKitRedirect(res, path);
+    expect(res.headers()["set-cookie"] ?? "", path).not.toMatch(/wos-session=[^;]/);
   });
 }
 
@@ -48,7 +69,7 @@ test("signed out: static files are served without a sign-in redirect", async ({ 
 
 test("/signup?as=driver remembers the driver intent in an httpOnly cookie, then goes to sign-up", async ({ request }) => {
   const res = await request.get("/signup?as=driver", { maxRedirects: 0 });
-  expect([302, 303, 307]).toContain(res.status());
+  expectAuthKitRedirect(res, "/signup?as=driver");
   expect(res.headers()["location"] ?? "").toMatch(WORKOS);
   const cookie = res
     .headersArray()
@@ -70,6 +91,6 @@ test("/signup with an unknown intent sets no cookie", async ({ request }) => {
 
 test("/login starts AuthKit sign-in", async ({ request }) => {
   const res = await request.get("/login", { maxRedirects: 0 });
-  expect([302, 303, 307]).toContain(res.status());
+  expectAuthKitRedirect(res, "/login");
   expect(res.headers()["location"] ?? "").toMatch(WORKOS);
 });

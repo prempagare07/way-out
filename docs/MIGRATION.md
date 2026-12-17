@@ -27,7 +27,7 @@ Right now `git ls-files` shows only `README.md`, so everything else in this fold
 | Sign-in and roles | WorkOS AuthKit (Staging + Production environments) | Free up to 1M monthly active users | $0 |
 | Domain | Any registrar, or the free `*.onrender.com` and `*.vercel.app` URLs | Optional | $0, or about $10–15/yr |
 
-Only two environments: **local dev** (your laptop) and **prod** (Render). Vercel preview deployments cover "staging" for the web app. The old server setup is no longer used: Vultr, Caddy, SSH deploys, `api-dev`/`api-staging` and `vm-mongo` (see docs/PRODUCT-CLEANUP.md).
+Only two environments: **local dev** (your laptop) and **prod** (Render). Vercel preview deployments are the web app's only other stage: they get the WorkOS **Staging** values (§4) and sign in only from a URL registered in WorkOS Staging (§5). The old server setup is no longer used: Vultr, Caddy, SSH deploys, `api-dev`/`api-staging` and `vm-mongo` (see docs/PRODUCT-CLEANUP.md).
 
 ### What Render's free plan means for Way Out
 
@@ -107,6 +107,8 @@ Then:
 
 1. Add New Project → import `prempagare07/way-out` → set **Root Directory** to `web`. Production branch: `main`.
 2. Environment variables (Production): `NEXT_PUBLIC_API_URL` = your Render API URL, plus the WorkOS Production values `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD` and `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = `https://<web-url>/callback` (see "WorkOS" below and §3).
+   **Preview (Prem's step):** the same four WorkOS names with the **Staging** values (a separate `WORKOS_COOKIE_PASSWORD`), never Production's. `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = `https://<preview-url>/callback` for a preview URL you've added to WorkOS Staging's Redirect URIs (a branch's stable `…-git-<branch>-….vercel.app` alias); other previews show the public pages and fail at the hosted sign-in. The prod API checks tokens against the Production client ID, so a preview signed in with Staging gets `401` from it: previews are for the public pages and the sign-in flow, not live data.
+   Without any WorkOS values (a preview before you set them), the landing pages still serve and every other page answers `503` "Sign-in isn't set up here." (`web/middleware.ts`), instead of failing on every route.
 3. Copy the Vercel production URL into Render's `CORS_ORIGINS`.
 
 ### 5. WorkOS (sign-in and roles, free)
@@ -125,7 +127,7 @@ WorkOS gives every account two environments, **Staging** and **Production**. Sta
    | Initiate login URI | `http://localhost:3000/login` | `https://<web-url>/login` |
    | Sign-out URI (the default) | `http://localhost:3000/` | `https://<web-url>/` |
 
-   Port 3000 only: the signed-in browser checks run there (`pnpm test:e2e:roles`). `<web-url>` is the Vercel production URL (or `app.<domain>`). Vercel preview URLs aren't registered, so sign-in works on production and locally only.
+   Port 3000: the signed-in browser checks run there (`pnpm test:e2e:roles`). `<web-url>` is the Vercel production URL (or `app.<domain>`). A Vercel preview signs in against Staging only if you add its URL to the Staging column (Redirect, Initiate login and Sign-out); see §4. The mocked checks (`pnpm test:e2e`, port 3100) never reach WorkOS and need no registered URL.
 6. **Secrets:** the environment's **API key** (`sk_…`) goes in `WORKOS_API_KEY` and its **Client ID** (`client_…`) in `WORKOS_CLIENT_ID` ("Set secrets" in [AuthKit with Next.js](https://workos.com/docs/authkit/nextjs)). Both go to the API (Render) and the web app (Vercel); see §3.
 7. Generate `WORKOS_COOKIE_PASSWORD` for the web app: `openssl rand -base64 32` (one per environment, never shared between them).
 8. **Admins:** put your own email in `ADMIN_EMAILS` on Render. When that email (verified) signs in, the API makes it `admin`. Admins invite operators from `/admin`; drivers apply from `/me/drive` and an operator approves them.
@@ -195,13 +197,13 @@ WorkOS gives every account two environments, **Staging** and **Production**. Sta
 | `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
 | `VOICE_MOUNT=true` | ✓ (in `render.yaml`) | | serves the phone agent at `/voice/<VOICE_KEY>` |
 | `VOICE_KEY` | ✓ secret | | `openssl rand -hex 24`; the API won't start with the mount on and no key |
-| `WORKOS_API_KEY` | ✓ secret | ✓ secret | WorkOS Production; both read the same key |
-| `WORKOS_CLIENT_ID` | ✓ secret | ✓ | WorkOS Production; the API checks tokens against it |
+| `WORKOS_API_KEY` | ✓ secret | ✓ secret | WorkOS Production; both read the same key. Vercel Preview: the Staging key |
+| `WORKOS_CLIENT_ID` | ✓ secret | ✓ | WorkOS Production; the API checks tokens against it. Vercel Preview: the Staging client ID |
 | `WORKOS_ORGANIZATION_ID` | ✓ secret | | the "Way Out" organization (`org_…`); API only |
 | `ADMIN_EMAILS` | ✓ secret | | comma-separated; a verified email here becomes `admin` on sign-in |
 | `NEXT_PUBLIC_API_URL` | | ✓ | |
-| `WORKOS_COOKIE_PASSWORD` | | ✓ secret | `openssl rand -base64 32`; seals the session cookie |
-| `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | | ✓ | `https://<web-url>/callback`, listed in WorkOS |
+| `WORKOS_COOKIE_PASSWORD` | | ✓ secret | `openssl rand -base64 32`; seals the session cookie. Vercel Preview: its own |
+| `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | | ✓ | `https://<web-url>/callback`, listed in WorkOS. Vercel Preview: a preview URL listed in WorkOS Staging |
 | `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
 
 Prod refuses to start without `WORKOS_API_KEY`, `WORKOS_CLIENT_ID` and `WORKOS_ORGANIZATION_ID` (`api/core/config.py`). Every secret on Render is `sync: false` in `render.yaml`: set its value in the Dashboard, never in the file.
