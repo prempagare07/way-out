@@ -23,7 +23,7 @@ export async function signIn(page: Page, role: Role, appOrigin: string) {
   );
   await page.getByRole("textbox", { name: /email/i }).fill(process.env[emailVar]!);
   await page.getByRole("button", { name: /^continue( with email)?$/i }).click();
-  const password = page.getByLabel(/^password$/i);
+  const password = page.getByRole("textbox", { name: /^password$/i });
   await password.fill(process.env.E2E_PASSWORD!);
   await password.press("Enter");
 
@@ -50,7 +50,8 @@ export function freshSession(role: Role, key: string) {
 }
 
 async function signInTo(browser: Browser, role: Role, baseURL: string, file: string) {
-  const context = await browser.newContext({ baseURL });
+  // Empty on purpose: inside a test, newContext inherits test.use({ storageState }), the very file being written.
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
     const page = await context.newPage();
     await signIn(page, role, new URL(baseURL).origin);
