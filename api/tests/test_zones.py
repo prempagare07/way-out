@@ -31,5 +31,5 @@ async def test_webhook_set_starts_the_calls(client, db):
     assert (await db.households.find_one({"_id": hh["_id"]}))["reach"] == "answered"
 
 
-async def test_webhook_needs_the_token(client, db):
-    assert (await client.post(f"/zones/{ZONE}/status", json={"status": "go"})).status_code == 401
+async def test_webhook_needs_the_token(anon_client, db):
+    assert (await anon_client.post(f"/zones/{ZONE}/status", json={"status": "go"})).status_code == 401

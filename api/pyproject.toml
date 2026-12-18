@@ -10,6 +10,7 @@ dependencies = [
     "motor>=3.7.1",
     "pydantic>=2.14.3",
     "pydantic-settings>=2.16.3",
+    "pyjwt[crypto]>=2.15.1",
     "uvicorn[standard]>=0.54.0",
 ]
 

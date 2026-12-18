@@ -264,7 +264,12 @@ async def due(db: AsyncIOMotorDatabase, now: datetime) -> list[dict[str, Any]]:
     zones = [z["_id"] async for z in db.zones.find({"status": {"$in": list(ACTIVE_ZONE_STATUSES)}}, {"_id": 1})]
     if not zones:
         return []
-    q: dict[str, Any] = {"zoneId": {"$in": zones}, "reach": {"$in": ["not_called", "retry_2", "retry_5"]}}
+    q: dict[str, Any] = {
+        "zoneId": {"$in": zones},
+        "reach": {"$in": ["not_called", "retry_2", "retry_5"]},
+        # a real household is called only with its consent to automated calls; simulated homes are exempt
+        "$or": [{"simulated": True}, {"consent.calls": True}],
+    }
     standins, real = await _voice_standins_on(db), _cartesia_ready() and await real_calls_on(db)
     if not (standins or real):
         return []

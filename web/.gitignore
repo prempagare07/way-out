@@ -1,5 +1,7 @@
 node_modules
 .next
+.next-e2e
+.next-e2e-noauth
 out
 *.tsbuildinfo
 next-env.d.ts
@@ -7,3 +9,6 @@ next-env.d.ts
 public/maplibre-gl-worker.mjs
 /test-results/
 /playwright-report/
+
+# Playwright sign-in state for the staging test users (holds session cookies)
+/e2e/.auth/

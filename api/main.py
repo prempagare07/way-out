@@ -6,21 +6,26 @@ Run from the repo root:   uv run --project api uvicorn api.main:app --reload --p
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from api import live, workers
 from api.core import db as dbmod
+from api.core.access import enforce_access
 from api.core.config import VERSION, get_settings
 from api.routes import (
+    admin,
     agent,
     assignments,
     calls,
+    drivers,
     hazards,
     health,
     households,
+    me,
+    ops,
     persona,
     plans,
     ride_requests,
@@ -51,6 +56,11 @@ ROUTERS = [
     vehicles,
     roads,
     hazards,
+    # accounts
+    me,
+    drivers,
+    admin,
+    ops,
 ]
 # The simulator can replace the whole world, so prod never serves it.
 DEV_ROUTERS = [sim]
@@ -100,7 +110,12 @@ class ErrorsAsJson:
 
 def create_app() -> FastAPI:
     s = get_settings()
-    app = FastAPI(title="Way Out API", version=VERSION, lifespan=lifespan)
+    # every route is checked against api/core/access.py ACCESS (a route without a row is refused)
+    # prod serves no API docs: /docs, /redoc and /openapi.json sit outside the access table
+    docs = {} if s.env != "prod" else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(
+        title="Way Out API", version=VERSION, lifespan=lifespan, dependencies=[Depends(enforce_access)], **docs
+    )
     # gzip JSON over ~1 KB: the homes list is ~3 MB raw at 6,000 homes, ~10x smaller compressed
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(ErrorsAsJson)  # added first = inside CORS, so 500s still carry CORS headers
@@ -109,6 +124,7 @@ def create_app() -> FastAPI:
         allow_origins=[o.strip() for o in s.cors_origins.split(",")],
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After"],  # the web app tells people how long to wait after a 429
     )
     for module in ROUTERS + (DEV_ROUTERS if s.env != "prod" else []):
         app.include_router(module.router)

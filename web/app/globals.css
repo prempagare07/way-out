@@ -243,6 +243,15 @@ body {
       0 1px 0 rgb(255 255 255 / 0.25) inset,
       0 8px 20px -8px color-mix(in srgb, var(--color-accent) 70%, transparent);
   }
+  /* Dark theme: the lighter accent fails 4.5:1 under white text, so the button keeps a deeper blue. */
+  :root[data-theme="dark"] .btn-primary {
+    background: linear-gradient(135deg, #4a66e8, #6650e6);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .btn-primary {
+      background: linear-gradient(135deg, #4a66e8, #6650e6);
+    }
+  }
   .btn-primary:hover {
     border-color: transparent;
     background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));

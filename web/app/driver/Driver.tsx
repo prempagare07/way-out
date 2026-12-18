@@ -10,13 +10,15 @@
  * While this page is open the vehicle belongs to the phone; stand-in drivers leave it alone.
  */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SimBadge } from "@/components/Shell";
+import { AccountMenu } from "@/components/AccountMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Arrow, LiveChip, Ring, Wordmark } from "@/components/ui";
-import { api, type DriverRun, type RunStop, type Seats } from "@/lib/api";
+import { api, ApiError, type DriverRun, type RunStop, type Seats } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { landingFor, type Role } from "@/lib/roles";
 
 export type Need = { seats?: number; wheelchair?: number; stretcher?: number; crew?: number; lift?: boolean };
 type Gps = { lon: number; lat: number; heading?: number; speedMps?: number };
@@ -231,7 +233,10 @@ function DriverTopBar({ live = true }: { live?: boolean }) {
         <HomeButton />
         <Wordmark href="/driver" />
       </div>
-      <div className="flex items-center gap-2">{live ? <LiveChip /> : <ThemeToggle />}</div>
+      <div className="flex items-center gap-2">
+        {live ? <LiveChip /> : <ThemeToggle />}
+        <AccountMenu large />
+      </div>
     </div>
   );
 }
@@ -251,14 +256,15 @@ function Stepper({ at }: { at: number }) {
 }
 
 // ── vehicle picker ───────────────────────────────────────────────────────────
-function Picker() {
+/** Operators and admins: every vehicle (GET /vehicles). A driver with several cars: only theirs (`only`). */
+function Picker({ only }: { only?: string[] }) {
   const [vehicles, setVehicles] = useState<DriverRun["vehicle"][] | null>(null);
   useEffect(() => {
-    api
-      .vehicles()
-      .then(setVehicles)
-      .catch(() => setVehicles([]));
-  }, []);
+    const load = only
+      ? Promise.all(only.map((id) => api.run(id).then((r) => r.vehicle)))
+      : api.vehicles();
+    load.then(setVehicles).catch(() => setVehicles([]));
+  }, [only]);
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-5 pt-5 pb-10">
       <DriverTopBar live={false} />
@@ -270,14 +276,16 @@ function Picker() {
           <span className="text-muted">tonight?</span>
         </h1>
         <p className="text-muted">Pick your vehicle. Offers show up here the moment dispatch approves a pickup.</p>
-        <Link href="/driver/fleet" className="btn min-h-11 self-start">
-          See all drivers on one screen <Arrow />
-        </Link>
+        {!only && (
+          <Link href="/driver/fleet" className="btn min-h-11 self-start">
+            See all drivers on one screen <Arrow />
+          </Link>
+        )}
       </div>
       {vehicles === null && <p className="text-muted">Loading…</p>}
       {vehicles?.length === 0 && (
         <p className="rounded-3xl border border-dashed border-line p-6 text-center text-muted">
-          No vehicles yet. Seed the scenario from the console.
+          {only ? "Your vehicles can't be loaded right now. Reload to try again." : "No vehicles yet. Seed the scenario from the console."}
         </p>
       )}
       <ul className="flex flex-col gap-2.5">
@@ -307,6 +315,42 @@ function Picker() {
           </li>
         ))}
       </ul>
+    </main>
+  );
+}
+
+/** A driver: straight to their own vehicle; a picker when they have several; a short note when none yet. */
+function OwnVehicle() {
+  const router = useRouter();
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    api.me().then(
+      (me) => {
+        if (me.vehicleIds.length === 1) router.replace(`/driver?v=${encodeURIComponent(me.vehicleIds[0])}`);
+        else setIds(me.vehicleIds);
+      },
+      () => setError(true),
+    );
+  }, [router]);
+
+  if (ids && ids.length > 1) return <Picker only={ids} />;
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-5 pt-5 pb-10">
+      <DriverTopBar live={false} />
+      {error ? (
+        <p className="text-muted">Can&apos;t reach Way Out right now. Check your signal and reload.</p>
+      ) : ids === null ? (
+        <p className="text-muted">Loading…</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <h1 className="display text-[2rem]">No vehicle yet.</h1>
+          <p className="text-muted">An operator approves your application first.</p>
+          <Link href="/me" className="btn min-h-12 self-start">
+            Go to your account
+          </Link>
+        </div>
+      )}
     </main>
   );
 }
@@ -376,9 +420,11 @@ function SosButton({ vehicleId, gps }: { vehicleId: string; gps: Gps | null }) {
 }
 
 // ── the driver's screen ──────────────────────────────────────────────────────
-function DriverScreen({ vehicleId }: { vehicleId: string }) {
+function DriverScreen({ vehicleId, role }: { vehicleId: string; role: Role }) {
   const connect = useLive((s) => s.connect);
   const connected = useLive((s) => s.connected);
+  const ready = useLive((s) => s.ready);
+  const denied = useLive((s) => s.denied);
   const assignments = useLive((s) => s.assignments);
   const requests = useLive((s) => s.requests);
 
@@ -395,20 +441,23 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
 
   useEffect(() => connect(), [connect]);
 
+  const router = useRouter();
   const refresh = useCallback(async () => {
     try {
       setData(await api.run(vehicleId));
       setError(null);
     } catch (e) {
+      // 403: this car isn't yours any more (handed over). Go back to your own start screen.
+      if (e instanceof ApiError && e.status === 403) return router.replace(landingFor(role));
       setError((e as Error).message);
     }
-  }, [vehicleId]);
+  }, [vehicleId, role, router]);
 
-  // Refetch on any live change (debounced); poll only while the socket is down.
+  // Refetch on every live change (debounced), after every (re)connect; poll only while the socket is down.
   useEffect(() => {
     const t = setTimeout(refresh, 250);
     return () => clearTimeout(t);
-  }, [refresh, assignments, requests]);
+  }, [refresh, assignments, requests, ready]);
   useEffect(() => {
     if (connected) return;
     const t = setInterval(refresh, 5000);
@@ -515,7 +564,7 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
                   ? "on"
                   : "on · outside canyon (demo)"}
           </span>
-          {!connected && <span className="text-help">reconnecting</span>}
+          {!connected && <span className="text-help">{denied ? "no live access" : "reconnecting"}</span>}
         </div>
       </header>
 
@@ -779,7 +828,8 @@ function DriverScreen({ vehicleId }: { vehicleId: string }) {
   );
 }
 
-export function Driver() {
+export function Driver({ role }: { role: Role }) {
   const v = useSearchParams().get("v");
-  return v ? <DriverScreen vehicleId={v} /> : <Picker />;
+  if (v) return <DriverScreen vehicleId={v} role={role} />;
+  return role === "driver" ? <OwnVehicle /> : <Picker />;
 }

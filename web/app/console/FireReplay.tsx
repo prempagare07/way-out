@@ -57,15 +57,11 @@ export function FireReplay({
   runKey,
   onFire,
   zoneNames = {},
-  fireZones,
-  onFireZones,
   className = "",
 }: {
   runKey: string; // changes when a new seed starts a new run
   onFire: (f: FireView | null, live: boolean) => void;
   zoneNames?: Record<string, string>;
-  fireZones?: boolean; // server switch: the fire moves zones READY → SET → GO
-  onFireZones?: (on: boolean) => void;
   className?: string;
 }) {
   const [fire, setFire] = useState<FireView | null>(null);
@@ -291,20 +287,6 @@ export function FireReplay({
               )}
             </span>
           ))}
-          {onFireZones && (
-            <label
-              className="ml-auto flex cursor-pointer items-center gap-1.5 text-muted"
-              title="When on, the fire changes the real zone status (and starts the dialer at SET)"
-            >
-              <input
-                type="checkbox"
-                className="accent-[var(--color-fire)]"
-                checked={!!fireZones}
-                onChange={(e) => onFireZones(e.target.checked)}
-              />
-              fire sets zones
-            </label>
-          )}
         </div>
       )}
     </div>

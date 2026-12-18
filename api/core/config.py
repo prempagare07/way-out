@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.0.1"
 VOICE_KEY_MIN_LENGTH = 32  # e.g. `openssl rand -hex 24`
+DEFAULT_INTERNAL_TOKEN = "dev-token-change-me"
 
 
 class Settings(BaseSettings):
@@ -47,8 +48,14 @@ class Settings(BaseSettings):
     standin_turn_delay_s: float = 0.6  # pause between stand-in turns, so /calls looks like a call
     reach_ladder_scale: float = 1.0  # 0.1 = retries after 12 s / 30 s instead of 2 / 5 min (demo)
     public_api_url: str = "http://localhost:8000"
-    internal_token: str = "dev-token-change-me"
+    internal_token: str = DEFAULT_INTERNAL_TOKEN
     cors_origins: str = "*"  # comma-separated
+
+    # WorkOS AuthKit (accounts and login). Required in prod. ADMIN_EMAILS is comma-separated.
+    workos_api_key: str = ""
+    workos_client_id: str = ""
+    workos_organization_id: str = ""
+    admin_emails: str = ""
 
     # Serve the Cartesia phone agent at /voice/<voice_key> (api/voice_mount.py). On in render.yaml.
     voice_mount: bool = False
@@ -73,6 +80,27 @@ class Settings(BaseSettings):
                 "(openssl rand -hex 24)"
             )
         return self
+
+    @model_validator(mode="after")
+    def _prod_is_locked(self) -> "Settings":
+        """Prod refuses unsafe settings. Messages name the variable to fix, never a value."""
+        if self.env != "prod":
+            return self
+        problems = []
+        if self.internal_token == DEFAULT_INTERNAL_TOKEN:
+            problems.append("INTERNAL_TOKEN must be set to a secret (openssl rand -hex 24)")
+        if "*" in (o.strip() for o in self.cors_origins.split(",")):
+            problems.append("CORS_ORIGINS must list the web origins, not *")
+        for var in ("WORKOS_API_KEY", "WORKOS_CLIENT_ID", "WORKOS_ORGANIZATION_ID"):
+            if not getattr(self, var.lower()):
+                problems.append(f"{var} must be set")
+        if problems:
+            raise ValueError("unsafe prod settings: " + "; ".join(problems))
+        return self
+
+    @property
+    def admin_email_set(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.admin_emails.split(",") if e.strip())
 
     @property
     def standins_allowed(self) -> bool:

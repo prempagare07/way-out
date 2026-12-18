@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AuthKitProvider } from "@workos-inc/authkit-nextjs/components";
+import { ApiAuth } from "@/components/ApiAuth";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -37,7 +39,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        <AuthKitProvider>
+          <ApiAuth />
+          {children}
+        </AuthKitProvider>
+      </body>
     </html>
   );
 }

@@ -1,5 +1,7 @@
 """Agent turns: the state machine fills a record, corrections stick, requests follow."""
 
+import logging
+
 import pytest
 
 from api.agent import interpreter, templates
@@ -496,3 +498,83 @@ async def test_a_real_home_uses_claude_when_a_key_is_set(db, monkeypatch):
     await session.start(db, hh["_id"], "outbound", "call_real")
     await session.turn(db, "call_real", hh["_id"], "yes")
     assert called
+
+
+async def test_start_ignores_body_household_in_prod(client, db, monkeypatch):
+    """S10: outside dev/test the body ids are not a way to pick a household."""
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    hh = await make_household(db)
+    r = await client.post(
+        "/agent/start", json={"householdId": hh["_id"], "callType": "outbound", "callId": "c_body"}, headers=AUTH
+    )
+    assert r.status_code == 404
+    assert await db.calls.find_one({"_id": "c_body"}) is None
+
+
+async def test_start_resolves_from_cartesia_call_id(client, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    hh = await make_household(db)
+    await db.calls.insert_one(
+        {"_id": "call_ours", "householdId": hh["_id"], "direction": "outbound", "cartesiaCallId": "ca_1"}
+    )
+    # The body names a different household; the server's own record wins.
+    r = await client.post(
+        "/agent/start", json={"householdId": "hh_other", "cartesiaCallId": "ca_1", "callId": "x"}, headers=AUTH
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["householdId"] == hh["_id"] and r.json()["callId"] == "call_ours"
+
+
+async def test_start_resolves_inbound_by_caller_phone_in_prod(client, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    hh = await make_household(db, simulated=False, phone="+16025550177")
+    r = await client.post("/agent/start", json={"callerPhone": hh["phone"], "cartesiaCallId": "ca_in"}, headers=AUTH)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["householdId"] == hh["_id"] and out["callId"].startswith("call_in_")
+    t = await client.post(
+        "/agent/turn", json={"callId": out["callId"], "householdId": hh["_id"], "text": "yes"}, headers=AUTH
+    )
+    assert t.status_code == 200, t.text
+
+
+async def test_start_binds_a_shared_number_to_no_household(client, db, monkeypatch, caplog):
+    """Phones aren't verified yet: a number two real households hold could be either. Unknown caller (404),
+    and the warning says how many, never the number."""
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    await make_household(db, simulated=False, phone="+16025550166")
+    await make_household(db, simulated=False, phone="+16025550166")
+    with caplog.at_level(logging.WARNING):
+        r = await client.post(
+            "/agent/start", json={"callerPhone": "+16025550166", "cartesiaCallId": "ca_shared"}, headers=AUTH
+        )
+    assert r.status_code == 404
+    assert "2 real households" in caplog.text
+    assert "6025550166" not in caplog.text and "0166" not in caplog.text
+    assert await db.calls.count_documents({}) == 0
+
+
+async def test_start_binds_by_phone_when_only_simulated_homes_share_it(client, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "env", "prod")
+    real = await make_household(db, simulated=False, phone="+16025550155")
+    await make_household(db, simulated=True, phone="+16025550155")
+    r = await client.post(
+        "/agent/start", json={"callerPhone": "+16025550155", "cartesiaCallId": "ca_one"}, headers=AUTH
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["householdId"] == real["_id"]
+
+
+async def test_turn_rejects_mismatched_pair(client, db):
+    a, b = await make_household(db), await make_household(db)
+    call = Call(client, a["_id"], "call_a")
+    await call.start()
+    # Right call, wrong household.
+    r = await client.post("/agent/turn", json={"callId": "call_a", "householdId": b["_id"], "text": "hi"}, headers=AUTH)
+    assert r.status_code == 409
+    # A call no one started.
+    r = await client.post(
+        "/agent/turn", json={"callId": "call_nope", "householdId": a["_id"], "text": "hi"}, headers=AUTH
+    )
+    assert r.status_code == 409
+    assert (await call.say("yes that's me"))["stage"] == "can_leave"

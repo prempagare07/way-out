@@ -24,9 +24,10 @@ Right now `git ls-files` shows only `README.md`, so everything else in this fold
 | CI (tests) | GitHub Actions. Render deploys itself on push to `main` | Free | $0 |
 | Error tracking | Sentry | Developer (free) | $0 |
 | Uptime alerts | UptimeRobot | Free | $0 |
+| Sign-in and roles | WorkOS AuthKit (Staging + Production environments) | Free up to 1M monthly active users | $0 |
 | Domain | Any registrar, or the free `*.onrender.com` and `*.vercel.app` URLs | Optional | $0, or about $10–15/yr |
 
-Only two environments: **local dev** (your laptop) and **prod** (Render). Vercel preview deployments cover "staging" for the web app. The old server setup is no longer used: Vultr, Caddy, SSH deploys, `api-dev`/`api-staging` and `vm-mongo` (see docs/PRODUCT-CLEANUP.md).
+Only two environments: **local dev** (your laptop) and **prod** (Render). Vercel preview deployments are the web app's only other stage: they get the WorkOS **Staging** values (§4) and sign in only from a URL registered in WorkOS Staging (§5). The old server setup is no longer used: Vultr, Caddy, SSH deploys, `api-dev`/`api-staging` and `vm-mongo` (see docs/PRODUCT-CLEANUP.md).
 
 ### What Render's free plan means for Way Out
 
@@ -65,6 +66,7 @@ Use one password manager entry per account. Turn on 2FA everywhere.
 ### 1. GitHub (the repo already exists: `prempagare07/way-out`)
 
 - **Settings → Actions → General:** allow Actions. CI only runs the tests; no deploy secrets are needed.
+- **Settings → Secrets and variables → Actions:** the WorkOS Staging secrets for the signed-in browser checks (the `roles` job in `ci.yml`; names in §3). Until they're all set the job skips and passes. Fork PRs never get them.
 - **Settings → Billing:** set the Actions spending limit to $0. Public repos run Actions free; private repos get a monthly included allowance.
 
 ### 2. Render (free web service)
@@ -104,10 +106,34 @@ Then:
 ### 4. Vercel (Hobby)
 
 1. Add New Project → import `prempagare07/way-out` → set **Root Directory** to `web`. Production branch: `main`.
-2. Environment variable `NEXT_PUBLIC_API_URL` = your Render API URL (Production and Preview).
+2. Environment variables (Production): `NEXT_PUBLIC_API_URL` = your Render API URL, plus the WorkOS Production values `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD` and `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = `https://<web-url>/callback` (see "WorkOS" below and §3).
+   **Preview (Prem's step):** the same four WorkOS names with the **Staging** values (a separate `WORKOS_COOKIE_PASSWORD`), never Production's. `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = `https://<preview-url>/callback` for a preview URL you've added to WorkOS Staging's Redirect URIs (a branch's stable `…-git-<branch>-….vercel.app` alias); other previews show the public pages and fail at the hosted sign-in. The prod API checks tokens against the Production client ID, so a preview signed in with Staging gets `401` from it: previews are for the public pages and the sign-in flow, not live data.
+   Without any WorkOS values (a preview before you set them), the landing pages still serve and every other page answers `503` "Sign-in isn't set up here." (`web/middleware.ts`), instead of failing on every route.
 3. Copy the Vercel production URL into Render's `CORS_ORIGINS`.
 
-### 5. Anthropic Console (your credits)
+### 5. WorkOS (sign-in and roles, free)
+
+WorkOS gives every account two environments, **Staging** and **Production**. Staging is for your laptop and CI; Production is for the real app. Do these steps in **each** environment; only the URLs differ. Setup guide for this stack: [AuthKit with Next.js](https://workos.com/docs/authkit/nextjs).
+
+1. Sign up at workos.com. Stay off the paid add-ons (custom domain, SSO connections).
+2. **Sign-in methods:** enable email + password (the browser checks sign in with a password) and Magic Auth email codes (easier for older residents).
+3. **Roles:** create exactly four, by slug: `admin`, `operator`, `driver`, `resident`, and make **`resident` the default role** (the one every new organization member gets). The API checks these slugs; no permissions are needed. See [Roles and Permissions](https://workos.com/docs/authkit/roles-and-permissions).
+4. **Organization:** create one named **"Way Out"** ([Users and organizations](https://workos.com/docs/authkit/users-organizations)). Copy its ID (`org_…`) into `WORKOS_ORGANIZATION_ID`. Everyone who signs in is added to it by the API (`POST /me/join`) and starts as `resident`.
+5. **Redirects** ([Configure a redirect URI, Initiate login URI](https://workos.com/docs/authkit/nextjs); [Sign-out URIs](https://workos.com/docs/authkit/sessions)):
+
+   | Setting | Staging | Production |
+   |---|---|---|
+   | Redirect URI (`NEXT_PUBLIC_WORKOS_REDIRECT_URI`) | `http://localhost:3000/callback` | `https://<web-url>/callback` |
+   | Initiate login URI | `http://localhost:3000/login` | `https://<web-url>/login` |
+   | Sign-out URI (the default) | `http://localhost:3000/` | `https://<web-url>/` |
+
+   Port 3000: the signed-in browser checks run there (`pnpm test:e2e:roles`). `<web-url>` is the Vercel production URL (or `app.<domain>`). A Vercel preview signs in against Staging only if you add its URL to the Staging column (Redirect, Initiate login and Sign-out); see §4. The mocked checks (`pnpm test:e2e`, port 3100) never reach WorkOS and need no registered URL.
+6. **Secrets:** the environment's **API key** (`sk_…`) goes in `WORKOS_API_KEY` and its **Client ID** (`client_…`) in `WORKOS_CLIENT_ID` ("Set secrets" in [AuthKit with Next.js](https://workos.com/docs/authkit/nextjs)). Both go to the API (Render) and the web app (Vercel); see §3.
+7. Generate `WORKOS_COOKIE_PASSWORD` for the web app: `openssl rand -base64 32` (one per environment, never shared between them).
+8. **Admins:** put your own email in `ADMIN_EMAILS` on Render. When that email (verified) signs in, the API makes it `admin`. Admins invite operators from `/admin`; drivers apply from `/me/drive` and an operator approves them.
+9. **Staging only, test users for the browser checks:** create four users with one shared password, add each to the Staging "Way Out" organization with one role each (`admin`, `operator`, `driver`, `resident`), and mark their emails verified. Use addresses you control (for example `you+wo-admin@…`), never real residents. Their emails and the password go in `web/.env.local` and the GitHub secrets (§3).
+
+### 6. Anthropic Console (your credits)
 
 1. Create a workspace or project `way-out` and an API key just for it. Set a **monthly spend limit**.
 2. In Render's environment:
@@ -118,7 +144,7 @@ Then:
    Live calls use Claude when the key is set, and the free rule parser when it isn't or Claude fails (see `api/agent/interpreter.py`). Stand-ins and evals always use the rule parser. `CLAUDE_FALLBACK_MODEL` is the older name for `CLAUDE_MODEL` and still works; `ALLOW_PAID_MODELS` and `GEMINI_API_KEY` are no longer read.
 3. Cost: Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens for prompts up to 100K tokens. One caller turn (about 2K tokens in, 200 out) costs about $0.0003, so 1,000 six-turn calls cost under $2.
 
-### 6. Cartesia (voice and phone)
+### 7. Cartesia (voice and phone)
 
 1. Create an account. Start on **Free**: 20K credits, $1 of agent usage, 1 phone number, testing only.
 2. Copy the API key into `CARTESIA_API_KEY`.
@@ -128,25 +154,26 @@ Then:
 6. **On Render Free, a call that starts while the service is asleep fails or goes silent.** Test with the service awake, and move to **Starter** before any real resident is called.
 7. Before real residents call, upgrade Cartesia to **Pro ($5/mo)**: commercial use and 3 numbers.
 
-### 7. Sentry (Developer, free)
+### 8. Sentry (Developer, free)
 
 - The free plan gives one user and 5,000 errors a month.
 - Create two projects: `wayout-api` (Python / FastAPI) and `wayout-web` (Next.js).
 - The SDKs aren't wired in yet. That's a cleanup task: add `SENTRY_DSN` to the API and `NEXT_PUBLIC_SENTRY_DSN` to the web app.
 
-### 8. UptimeRobot (free)
+### 9. UptimeRobot (free)
 
 - Add HTTP monitors on `https://<api-url>/health` and the web app's home page (every 5 minutes, email alerts).
 - On Render Free, the API monitor also keeps the service awake while you test.
 
-### 9. Domain (optional)
+### 10. Domain (optional)
 
 - Not needed: the `onrender.com` and `vercel.app` URLs work, with HTTPS.
 - With a domain: `api` → CNAME to the Render host, `app` → CNAME to `cname.vercel-dns.com`.
 
-### 10. Generated by you (no account)
+### 11. Generated by you (no account)
 
-- `INTERNAL_TOKEN`: run `openssl rand -hex 24`. The API must refuse to start in prod with the default (cleanup task).
+- `INTERNAL_TOKEN`: run `openssl rand -hex 24`. The API refuses to start in prod with the default.
+- `WORKOS_COOKIE_PASSWORD`: run `openssl rand -base64 32` (see WorkOS above).
 
 ### No longer needed
 
@@ -170,8 +197,35 @@ Then:
 | `DEFAULT_HOUSEHOLD_ID` | ✓ | | inbound calls |
 | `VOICE_MOUNT=true` | ✓ (in `render.yaml`) | | serves the phone agent at `/voice/<VOICE_KEY>` |
 | `VOICE_KEY` | ✓ secret | | `openssl rand -hex 24`; the API won't start with the mount on and no key |
+| `WORKOS_API_KEY` | ✓ secret | ✓ secret | WorkOS Production; both read the same key. Vercel Preview: the Staging key |
+| `WORKOS_CLIENT_ID` | ✓ secret | ✓ | WorkOS Production; the API checks tokens against it. Vercel Preview: the Staging client ID |
+| `WORKOS_ORGANIZATION_ID` | ✓ secret | | the "Way Out" organization (`org_…`); API only |
+| `ADMIN_EMAILS` | ✓ secret | | comma-separated; a verified email here becomes `admin` on sign-in |
 | `NEXT_PUBLIC_API_URL` | | ✓ | |
+| `WORKOS_COOKIE_PASSWORD` | | ✓ secret | `openssl rand -base64 32`; seals the session cookie. Vercel Preview: its own |
+| `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | | ✓ | `https://<web-url>/callback`, listed in WorkOS. Vercel Preview: a preview URL listed in WorkOS Staging |
 | `NEXT_PUBLIC_MAP_STYLE`, `NEXT_PUBLIC_MAP_STYLE_LIGHT`, `NEXT_PUBLIC_GEOCODER` | | optional | free public defaults |
+
+Prod refuses to start without `WORKOS_API_KEY`, `WORKOS_CLIENT_ID` and `WORKOS_ORGANIZATION_ID` (`api/core/config.py`). Every secret on Render is `sync: false` in `render.yaml`: set its value in the Dashboard, never in the file.
+
+**Local** (WorkOS Staging values, never Production):
+
+| File | Variables |
+|---|---|
+| `.env` (repo root, read by the API) | `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_ORGANIZATION_ID`, `ADMIN_EMAILS`, plus the rest of `.env.example` |
+| `web/.env.local` (read by Next.js and Playwright) | `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD`, `NEXT_PUBLIC_WORKOS_REDIRECT_URI=http://localhost:3000/callback`, `NEXT_PUBLIC_API_URL`, and the test users `E2E_ADMIN_EMAIL`, `E2E_OPERATOR_EMAIL`, `E2E_DRIVER_EMAIL`, `E2E_RESIDENT_EMAIL`, `E2E_PASSWORD` (see `web/.env.local.example`) |
+
+**GitHub Actions secrets** (Settings → Secrets and variables → Actions), WorkOS Staging only, for the `roles` job:
+
+| Secret | Value |
+|---|---|
+| `WORKOS_API_KEY_STAGING` | Staging API key |
+| `WORKOS_CLIENT_ID_STAGING` | Staging client ID |
+| `WORKOS_ORGANIZATION_ID_STAGING` | Staging "Way Out" organization ID |
+| `E2E_ADMIN_EMAIL`, `E2E_OPERATOR_EMAIL`, `E2E_DRIVER_EMAIL`, `E2E_RESIDENT_EMAIL` | the four Staging test users |
+| `E2E_PASSWORD` | their shared password |
+
+The job makes a fresh `WORKOS_COOKIE_PASSWORD` each run, so it needs no secret. It runs on pushes to `main` and on PRs from this repo, and skips (passing) until all eight secrets exist.
 
 The API no longer reads `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL`, `FIRMS_MAP_KEY`, `COUNTY_PAGE_URL`, `AWS_*`, `BEDROCK_*`, `GEMINI_*` or `ALLOW_PAID_MODELS`. Delete them from any `.env` or host settings that still have them.
 
@@ -181,7 +235,7 @@ The API no longer reads `TIGER_*`, `TINYFISH_*`, `PUBLIC_WEB_URL`, `FIRMS_MAP_KE
 2. **Code prep** (Prompt 1): `docker build -f api/Dockerfile .` succeeds from the repo root. The container answers `/health` on `$PORT`, and `/voice/<VOICE_KEY>/status` answers if the voice agent is mounted.
 3. **Atlas:** cluster, user, backups. The Render IPs come in step 4, then allowlist them.
 4. **Render Blueprint** with the env values. The deploy is green, and `curl https://<api-url>/health` shows `"env":"prod"` and the commit sha. `/sim/*` is a 404 (the simulator is dev only).
-5. **Vercel** with `NEXT_PUBLIC_API_URL`; set `CORS_ORIGINS` on Render. The console on the Vercel URL shows live updates, and there are no CORS errors in the browser console.
+5. **Vercel** with `NEXT_PUBLIC_API_URL` and the WorkOS variables; set `CORS_ORIGINS` on Render. Signing in at `https://<web-url>/login` with your `ADMIN_EMAILS` address lands on `/admin`. The console on the Vercel URL shows live updates, and there are no CORS errors in the browser console.
 6. **Cartesia:** run `cartesia connect`. A test call to your own phone from the console works end to end (wake the service first on Free).
 7. **Sentry + UptimeRobot.** Throw a test error and see it in Sentry. The monitors show Up.
 8. `uv run --project api python scripts/smoke.py --base https://<api-url> --env prod` passes.

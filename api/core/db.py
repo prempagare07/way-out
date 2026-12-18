@@ -3,12 +3,14 @@
 import logging
 
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
-from pymongo import ASCENDING, GEOSPHERE
+from pymongo import ASCENDING, DESCENDING, GEOSPHERE
 from pymongo.errors import ConnectionFailure, PyMongoError
 
 from api.core.config import get_settings
 
 log = logging.getLogger(__name__)
+
+AUDIT_TTL_S = 90 * 24 * 3600  # `audit` (ops views of residents' data, denied actions) is kept 90 days
 
 _client: AsyncIOMotorClient | None = None
 _db: AsyncIOMotorDatabase | None = None
@@ -48,9 +50,20 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         # census waves (fire-first) and the fire map's "homes reached" count, at city scale
         ("households", [("reach", ASCENDING), ("fireArrivalAt", ASCENDING)], {}),
         ("households", [("fireArrivalAt", ASCENDING)], {}),
+        ("households", [("ownerUserId", ASCENDING)], {"unique": True, "sparse": True}),  # one per resident
+        ("driverApplications", [("openFor", ASCENDING)], {"unique": True, "sparse": True}),  # one open per user
+        ("driverApplications", [("status", ASCENDING), ("createdAt", ASCENDING)], {}),
         ("requests", [("status", ASCENDING), ("deadlineAt", ASCENDING)], {}),
         ("requests", [("householdId", ASCENDING)], {}),
         ("vehicles", [("location", GEOSPHERE)], {}),
+        # /live sign-in: a driver's own cars
+        ("vehicles", [("ownerUserId", ASCENDING)], {"partialFilterExpression": {"ownerUserId": {"$exists": True}}}),
+        # one real car per driver (approval upserts it; two approvals at once can't make two)
+        (
+            "vehicles",
+            [("ownerUserId", ASCENDING), ("simulated", ASCENDING)],
+            {"unique": True, "partialFilterExpression": {"ownerUserId": {"$exists": True}, "simulated": False}},
+        ),
         ("assignments", [("requestId", ASCENDING), ("status", ASCENDING)], {}),
         ("assignments", [("status", ASCENDING), ("expiresAt", ASCENDING)], {}),
         ("assignments", [("vehicleId", ASCENDING), ("status", ASCENDING)], {}),
@@ -59,6 +72,9 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
         ("calls", [("householdId", ASCENDING)], {}),
         ("shelters", [("location", GEOSPHERE)], {}),
         ("auditLog", [("at", ASCENDING)], {}),
+        # who looked at residents' data: kept 90 days, looked up per person
+        ("audit", [("at", ASCENDING)], {"expireAfterSeconds": AUDIT_TTL_S}),
+        ("audit", [("userId", ASCENDING), ("at", DESCENDING)], {}),
         ("plans", [("version", ASCENDING)], {"unique": True}),
     ]
     for coll, keys, opts in specs:

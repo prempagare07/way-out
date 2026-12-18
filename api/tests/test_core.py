@@ -6,7 +6,11 @@ from api import callbacks
 from api.core.config import get_settings
 from api.core.util import utcnow
 from api.live import LiveHub, events_for_change
-from api.tests.factories import AUTH, make_household, make_request
+from api.tests.factories import AUTH, make_household, make_request, token_for
+
+
+def _operator() -> dict[str, str]:
+    return {"Authorization": f"Bearer {token_for('operator')}"}
 
 
 async def test_health(client):
@@ -57,12 +61,23 @@ async def test_patch_record_needs_token_and_logs_corrections(client, db):
     assert (await client.patch(url, json={"mobility": "flying"}, headers=AUTH)).status_code == 422
 
 
-async def test_zone_status_webhook(client, db):
+async def test_zone_status_webhook(client, anon_client, db):
     url = "/zones/zone_oak_creek_14/status"
-    assert (await client.post(url, json={"status": "set"})).status_code == 401
+    assert (await anon_client.post(url, json={"status": "set"})).status_code == 401
     body = (await client.post(url, json={"status": "set", "sourceUrl": "https://x"}, headers=AUTH)).json()
     assert body["status"] == "set"
     assert await db.auditLog.count_documents({"kind": "zone_status"}) == 1
+
+
+async def test_zone_status_names_the_operator_and_the_webhook(client, db):
+    url = "/zones/zone_oak_creek_14/status"
+    assert (await client.post(url, json={"status": "set"})).status_code == 200  # signed-in operator
+    zone = await db.zones.find_one({"_id": "zone_oak_creek_14"})
+    assert zone["source"] == "operator" and zone["updatedBy"] == "user_test"
+    assert (await db.auditLog.find_one({"kind": "zone_status"}))["refs"]["by"] == "user_test"
+    assert (await client.post(url, json={"status": "go"}, headers=AUTH)).status_code == 200  # internal token
+    zone = await db.zones.find_one({"_id": "zone_oak_creek_14"})
+    assert zone["source"] == "webhook" and zone.get("updatedBy") is None
 
 
 async def test_stubs_say_who_owns_them(client):
@@ -118,7 +133,7 @@ async def test_unexpected_errors_are_readable_and_keep_cors(db, monkeypatch):
 
     monkeypatch.setattr(sim_seed, "seed", boom)
     transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="http://test", headers=_operator()) as c:
         res = await c.post("/sim/seed", headers={"Origin": "https://console.example.test"})
     assert res.status_code == 500
     assert res.json() == {"detail": "RuntimeError: database said no"}
@@ -165,7 +180,7 @@ async def test_prod_has_no_sim_routes(db, monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "env", "prod")
     monkeypatch.setattr(s, "cors_origins", "https://a.example.test")
-    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test", headers=_operator()) as c:
         assert (await c.post("/sim/seed")).status_code == 404
         assert (await c.get("/sim/evacuation")).status_code == 404
         assert (await c.post("/sim/drive-test")).status_code == 404
@@ -173,6 +188,23 @@ async def test_prod_has_no_sim_routes(db, monkeypatch):
         health = await c.get("/health")
         assert health.status_code == 200 and health.json()["env"] == "prod"
         assert (await c.get("/households")).status_code == 200
+
+
+async def test_prod_serves_no_api_docs(db, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from api.main import create_app
+
+    s = get_settings()
+    monkeypatch.setattr(s, "env", "prod")
+    monkeypatch.setattr(s, "cors_origins", "https://a.example.test")
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await c.get(path)).status_code == 404, path
+
+
+async def test_dev_serves_api_docs(client):
+    assert (await client.get("/openapi.json")).status_code == 200
 
 
 async def test_dev_keeps_sim_routes(client):

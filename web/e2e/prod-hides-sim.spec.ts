@@ -29,29 +29,7 @@ async function mockApi(page: Page, env: "prod" | "dev") {
   return simCalls;
 }
 
-test("prod: the console shows no simulator controls and never calls /sim", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  page.on("pageerror", (e) => errors.push(e.message));
-  const simCalls = await mockApi(page, "prod");
-
-  await page.goto("/console");
-  await expect(page.getByRole("button", { name: "Solve now" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-
-  await expect(page.getByRole("button", { name: "Seed" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Drive test" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Play evacuation" })).toHaveCount(0);
-  expect(simCalls).toEqual([]);
-  expect(errors).toEqual([]);
-});
-
-test("dev: the console keeps the simulator controls", async ({ page }) => {
-  await mockApi(page, "dev");
-  await page.goto("/console");
-  await expect(page.getByRole("button", { name: "Seed" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Drive test" })).toBeVisible();
-});
+// The console checks need a session: they are in roles.spec.ts (signed in as an operator).
 
 test("prod: the landing page never calls /sim", async ({ page }) => {
   const errors: string[] = [];
@@ -62,12 +40,4 @@ test("prod: the landing page never calls /sim", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   expect(simCalls).toEqual([]);
   expect(errors).toEqual([]);
-});
-
-test("dev: a failed /health is asked again, so the sim controls still appear", async ({ page }) => {
-  await mockApi(page, "dev");
-  let failures = 1;
-  await page.route(`${API}/health`, (route) => (failures-- > 0 ? route.abort() : route.fallback()));
-  await page.goto("/console");
-  await expect(page.getByRole("button", { name: "Seed" })).toBeVisible({ timeout: 20_000 });
 });

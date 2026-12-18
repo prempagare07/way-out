@@ -9,6 +9,9 @@ import uuid
 os.environ.setdefault("ENV", "test")
 os.environ["RUN_WORKERS"] = "false"
 os.environ["INTERNAL_TOKEN"] = "test-token"
+os.environ["WORKOS_CLIENT_ID"] = "client_test"
+os.environ["WORKOS_ORGANIZATION_ID"] = "org_test"
+os.environ["WORKOS_API_KEY"] = ""
 # Tests never call real services, even if a developer's .env has keys (env vars override .env).
 for _k in (
     "ANTHROPIC_API_KEY",
@@ -23,6 +26,32 @@ from api.core import db as dbmod  # noqa: E402
 from api.core.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _test_jwks(monkeypatch):
+    """Token verification uses the test RSA key, never the real WorkOS JWKS."""
+    from api.core import identity
+    from api.tests.factories import TEST_PUBLIC_KEY
+
+    monkeypatch.setattr(identity, "_signing_key", lambda token: TEST_PUBLIC_KEY)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Rate limits are in memory; each test starts with none used."""
+    from api.core import ratelimit
+
+    ratelimit.reset()
+    yield
+    ratelimit.reset()
+
+
+@pytest.fixture
+def token_for():
+    from api.tests.factories import token_for as _token_for
+
+    return _token_for
 
 
 @pytest.fixture
@@ -51,6 +80,18 @@ async def db():
 
 @pytest.fixture
 async def client(db):
+    """Signed in as an operator (user_test). A request's own Authorization header overrides this one."""
+    from api.main import create_app
+    from api.tests.factories import token_for
+
+    headers = {"Authorization": f"Bearer {token_for('operator')}"}
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test", headers=headers) as c:
+        yield c
+
+
+@pytest.fixture
+async def anon_client(db):
+    """No Authorization header."""
     from api.main import create_app
 
     async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:

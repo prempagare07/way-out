@@ -45,3 +45,12 @@ services:
         sync: false
       - key: DEFAULT_HOUSEHOLD_ID
         sync: false
+      # WorkOS AuthKit (Production environment): prod refuses to start without the first three.
+      - key: WORKOS_API_KEY
+        sync: false
+      - key: WORKOS_CLIENT_ID
+        sync: false
+      - key: WORKOS_ORGANIZATION_ID # the "Way Out" organization
+        sync: false
+      - key: ADMIN_EMAILS # comma-separated; a verified email here becomes admin on first sign-in
+        sync: false
