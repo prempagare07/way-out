@@ -152,7 +152,9 @@ jobs:
         run: |
           # A fresh session-sealing password per run (32+ characters); never stored.
           export WORKOS_COOKIE_PASSWORD="$(openssl rand -base64 32)"
-          pnpm test:e2e:roles
+          # A production build, not the dev server: a cold `next dev` on CI fails pages it compiles on demand.
+          pnpm build
+          E2E_SERVER=start pnpm test:e2e:roles
       - name: API log on failure
         if: failure() && steps.secrets.outputs.ok == 'true'
         run: tail -100 api.log

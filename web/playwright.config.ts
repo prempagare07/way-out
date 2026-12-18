@@ -28,8 +28,11 @@ if (roles && missing.length) {
   console.log(`[e2e] setup and roles projects skip: missing ${missing.join(", ")} (see web/.env.local; vars: ${E2E_VARS.join(", ")})`);
 }
 
+// E2E_SERVER=start: serve an existing production build (`pnpm build` first) instead of the dev server. CI's roles job
+// uses it: a cold dev server compiling pages on demand sometimes fails a page outright (Next's own invariant errors).
+const prodServer = process.env.E2E_SERVER === "start";
 const server = (port: number, distDir: string, extraEnv: Record<string, string> = {}) => ({
-  command: `pnpm dev --port ${port}`,
+  command: prodServer ? `pnpm start --port ${port}` : `pnpm dev --port ${port}`,
   url: `http://localhost:${port}`,
   reuseExistingServer: true,
   timeout: 120_000,
