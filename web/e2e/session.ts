@@ -22,7 +22,7 @@ export async function signIn(page: Page, role: Role, appOrigin: string) {
     "redirect-uri-invalid",
   );
   await page.getByRole("textbox", { name: /email/i }).fill(process.env[emailVar]!);
-  await page.getByRole("button", { name: /^continue$/i }).click();
+  await page.getByRole("button", { name: /^continue( with email)?$/i }).click();
   const password = page.getByLabel(/^password$/i);
   await password.fill(process.env.E2E_PASSWORD!);
   await password.press("Enter");
